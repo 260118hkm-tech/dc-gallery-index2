@@ -34,13 +34,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{background:var(--sla
 @media(max-width:700px){header{position:static;padding:14px 4vw}nav button,nav .pill{font-size:12px;padding:7px 10px}.hero{min-height:80vh}.copy{padding:40px 6vw}.page{padding-top:30px}}
 </style>
 <script>
-// 우클릭과 개발자 도구 단축키 방지 (완전한 차단은 아님)
 document.addEventListener('contextmenu',e=>e.preventDefault());
 document.addEventListener('keydown',e=>{
  if(e.key==='F12'||(e.ctrlKey&&e.shiftKey&&['KeyI','KeyJ','KeyC'].includes(e.code))||(e.ctrlKey&&e.code==='KeyU')||(e.metaKey&&e.altKey&&['KeyI','KeyJ','KeyC','KeyU'].includes(e.code)))e.preventDefault();
 },true);
 </script></head><body>
-<header><a class="brand" href="#home">DC Gallery</a><nav><button data-go="home">Home</button><button data-go="galleries">Menu</button><button data-go="room">Conversation Room</button><button id="nickBtn" hidden>닉네임 변경</button><button id="repBtn" hidden>신고 내역</button><button id="logBtn" hidden>방문 기록</button><button id="authBtn">Google로 로그인</button><button class="pill" data-go="new">New gallery</button></nav></header>
+<header><a class="brand" href="#home">DC Gallery</a><nav><button data-go="home">Home</button><button data-go="galleries">Menu</button><button data-go="room">Conversation Room</button><button id="nickBtn" hidden>닉네임 변경</button><button id="repBtn" hidden>신고 내역</button><button id="logBtn" hidden>방문 기록</button><button id="authBtn">로그인</button><button class="pill" data-go="new">New gallery</button></nav></header>
 <main id="home">
 <section class="hero"><div id="photo"></div><div class="shade"></div>
 <div class="copy"><h1>Keep a quiet<br>place of your own</h1><p>마음에 남은 풍경을 글과 그림으로 모아 두세요.</p></div>
@@ -55,154 +54,493 @@ document.addEventListener('keydown',e=>{
 <h3>설정</h3><input class="field" id="friends" placeholder="친구 닉네임 (여러 명은 쉼표로 구분, 최대 3명)"><button class="pill" id="makeRoom">화상 회의 만들기</button>
 <h3>내 회의</h3><ul id="rooms"></ul><p id="callState"></p><div class="tools" id="callTools" hidden><button id="micBtn">마이크 끄기</button><button id="camBtn">카메라 끄기</button><button id="leaveBtn">나가기</button></div><div class="videos" id="videos"></div></main>
 <dialog id="dlg"><div id="dlgBody"></div><form method="dialog"><button>닫기</button></form></dialog>
-<dialog id="nickDlg"><form id="nickForm"><h2>닉네임 정하기</h2><p>글과 댓글에 표시되는 이름입니다.</p><input class="field" id="nickInput" required maxlength="12" placeholder="닉네임 (12자 이내)"><button class="pill">저장</button></form></dialog>
+<dialog id="nickDlg"><form id="nickForm"><h2>닉네임 정하기</h2><p>글과 댓글에 표시되는 이름입니다.</p><input class="field" id="nickInput" required maxlength="12" placeholder="닉네임 (12자 이내)"><p id="nickMsg" style="color:#ffb4b4;font-size:13px;min-height:1em;margin:0 0 10px"></p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="pill">저장</button><button type="button" class="act" id="nickCancel" style="margin:0">취소</button></div></form></dialog>
+<dialog id="loginDlg">
+<form id="idLoginForm">
+<h2>로그인 / 회원가입</h2>
+<p style="font-size:13px">한 번 만든 계정은 어느 기기·브라우저에서 로그인하면 닉네임과 글이 그대로 유지됩니다.</p>
+<button type="button" class="act" id="googleLoginBtn" style="width:100%;margin:6px 0 10px">Google로 로그인</button>
+<p id="googleHint" style="font-size:12px;opacity:.75;margin:0 0 14px;line-height:1.5">Google 로그인은 http://localhost 주소에서만 열립니다. 아이디로 로그인하면 어디서나 바로 쓸 수 있습니다.</p>
+<input class="field" id="loginUser" autocomplete="username" maxlength="20" placeholder="아이디 (영문·숫자·밑줄 2~20자)" required>
+<input class="field" type="password" id="loginPass" autocomplete="current-password" placeholder="비밀번호 (4~72자)" required>
+<input class="field" id="loginNick" maxlength="12" placeholder="닉네임 (회원가입할 때만 입력, 12자 이내)">
+<p id="loginMsg" style="color:#ffb4b4;font-size:13px;min-height:1.2em;margin:0 0 10px"></p>
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="submit" class="pill" id="loginSubmit">로그인</button><button type="button" class="act" id="regBtn" style="margin:0">회원가입</button><button type="button" class="act" id="loginCancel" style="margin:0 0 0 auto">닫기</button></div>
+</form>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js"></script>
 <script type="module">
-// Firebase 콘솔 > 프로젝트 설정 > 웹 앱의 설정값을 붙여 넣으면 실제 Google 로그인과 방문 기록이 켜집니다.
-const firebaseConfig = {
-  apiKey: "AIzaSyCJl7PpLzlkAqAilihW5XcjRpiPhXTn_CM",
-  authDomain: "hello-65316.firebaseapp.com",
-  projectId: "hello-65316",
-  storageBucket: "hello-65316.firebasestorage.app",
-  messagingSenderId: "897218115354",
-  appId: "1:897218115354:web:b13d98ab285ea533165ea3",
-  measurementId: "G-QSPQY3PT07"
-};
+const SB_URL='https://monbohsudycudinkgfpp.supabase.co';
+const SB_KEY='sb_publishable_-PqvPLRpoaxSBwvHexxq4Q_CSFJCeMi';
+const TOKEN_KEY='dcSessionToken';
+const firebaseConfig={apiKey:"AIzaSyCJl7PpLzlkAqAilihW5XcjRpiPhXTn_CM",authDomain:"hello-65316.firebaseapp.com",projectId:"hello-65316"};
+const sb=window.supabase?window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false,storageKey:'dc-sb-internal'}}):null;
+
 const seedGalleries=[];
-const $=id=>document.getElementById(id),el=(t,x)=>{const e=document.createElement(t);if(x)e.textContent=x;return e};
-const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}};
+const $=id=>document.getElementById(id),el=(t,x)=>{const e=document.createElement(t);if(x!==undefined&&x!==null)e.textContent=x;return e};
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-let posts=[],postsReady=false,stopPosts=null,views=load('dcViews',{g2:128,g5:97,g1:84,g4:52,g7:31}),user=null,filter='hot',cat='',pending=null,fb=null,lastLog='';
+const getToken=()=>{try{return localStorage.getItem(TOKEN_KEY)||''}catch{return ''}};
+const setToken=t=>{try{if(t)localStorage.setItem(TOKEN_KEY,t);else localStorage.removeItem(TOKEN_KEY)}catch{}};
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxxxxxx4xxxyxxxxxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&0x3|0x8)).toString(16)});
+
+let remotePosts=[],user=null,filter='hot',cat='',pending=null,lastLog='',booting=true;
 let hidden={};const shown=id=>!(hidden[id]>Date.now());
-const all=()=>[...posts,...seedGalleries].filter(g=>shown(g.id)).sort((a,b)=>b.date.localeCompare(a.date));
-let recs=load('dcRecs',{}),comments=load('dcComments',{}),page=1;
+const all=()=>[...remotePosts,...seedGalleries].filter(g=>shown(g.id)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)||String(b.date).localeCompare(String(a.date)));
+let recs={},comments={},page=1,dlgPostId=null,dlgMode='';
 const nRec=g=>(recs[g.id]||[]).length,nCm=g=>visible(g).length;
-const visible=g=>(comments[g.id]||[]).filter((c,i)=>shown(c.id||=g.id+'-c'+i));
-let nicks=load('dcNicks',{});
-const myNick=()=>user&&nicks[user.uid],writer=g=>nicks[g.uid]||g.author||'DC';
-function askNick(){$('nickInput').value=myNick()||'';if(!$('nickDlg').open)$('nickDlg').showModal()}
+const visible=g=>(comments[g.id]||[]).filter(c=>shown(c.id));
+let nicks={};
+const myNick=()=>user&&(nicks[user.uid]||''),writer=g=>nicks[g.uid]||g.author||'갤러리 멤버';
+
+async function rpc(name,args={}){
+ if(!sb)return{ok:false,message:'서버 연결 모듈을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.'};
+ try{
+  const{data,error}=await sb.rpc(name,args);
+  if(error)return{ok:false,message:error.message||'요청 처리 중 오류가 발생했습니다.'};
+  return data||{ok:false,message:'서버 응답이 비어 있습니다.'};
+ }catch(e){return{ok:false,message:'서버에 연결하지 못했습니다. 네트워크를 확인해 주세요.'}}
+}
+
+function askNick(){
+ if(!user)return;
+ $('nickInput').value=myNick()||'';$('nickMsg').textContent='';$('nickCancel').hidden=!myNick();
+ if(!$('nickDlg').open)$('nickDlg').showModal();
+}
 $('nickDlg').addEventListener('cancel',e=>{if(!myNick())e.preventDefault()});
 $('nickBtn').onclick=askNick;
-$('nickForm').onsubmit=e=>{e.preventDefault();const n=$('nickInput').value.trim();if(!n||!user)return;nicks[user.uid]=n;save('dcNicks',nicks);publishNick();$('nickDlg').close();showUser();render()};
-function showUser(){$('authBtn').textContent=user?(myNick()||'사용자')+' · 로그아웃':'Google로 로그인';$('logBtn').hidden=$('nickBtn').hidden=!user}
-function titleBtn(g){const b=el('button'),img=el('img');b.className='row';img.src=g.blocks?(g.blocks.find(x=>x.type==='image')||{}).value||'':g.image;img.alt='';if(!img.getAttribute('src'))img.hidden=true;b.append(img,el('span',g.title));b.onclick=()=>open(g);return b}
+$('nickCancel').onclick=()=>{if(myNick())$('nickDlg').close()};
+$('nickForm').onsubmit=async e=>{
+ e.preventDefault();if(!user)return;
+ const n=$('nickInput').value.trim();
+ if(!n||n.length>12){$('nickMsg').textContent='닉네임은 1~12자로 입력해 주세요.';return}
+ const btn=e.target.querySelector('.pill');btn.disabled=true;
+ const res=await rpc('dc_set_nick',{p_token:getToken(),p_nick:n});
+ btn.disabled=false;
+ if(!res||!res.ok){$('nickMsg').textContent=(res&&res.message)||'닉네임을 저장하지 못했습니다.';return}
+ nicks[user.uid]=res.nick;$('nickMsg').textContent='';$('nickDlg').close();showUser();renderCats();render();
+};
+
+function showUser(){
+ $('authBtn').textContent=user?(myNick()||user.label||user.username||'사용자')+' · 로그아웃':'로그인';
+ $('authBtn').title=user?'로그아웃':'로그인';
+ $('logBtn').hidden=$('nickBtn').hidden=$('repBtn').hidden=!user;
+}
+
+function titleBtn(g){
+ const b=el('button'),img=el('img');b.type='button';b.className='row';
+ img.src=g.blocks?(g.blocks.find(x=>x.type==='image')||{}).value||'':g.image;img.alt='';
+ if(!img.getAttribute('src'))img.hidden=true;
+ b.append(img,el('span',g.title));b.onclick=()=>open(g);return b;
+}
 function items(list){return list.map(g=>{const li=el('li'),b=titleBtn(g);b.append(el('small',`${writer(g)} · 추천 ${nRec(g)} · 댓글 ${nCm(g)}`));li.append(b);return li})}
-function found(g,id){const q=$(id).value.trim().toLowerCase();return !q||[g.title,writer(g),g.description,...(g.blocks||[]).filter(b=>b.type==='text').map(b=>b.value)].join(' ').toLowerCase().includes(q)}
-function render(){let l=all().filter(g=>(!cat||g.category===cat)&&found(g,'homeQ'));
- if(filter==='hot')l=l.filter(g=>nRec(g)+nCm(g)).sort((a,b)=>nRec(b)+nCm(b)-nRec(a)-nCm(a)).slice(0,5);else if(filter==='latest')l=l.slice(0,5);
- $('homeList').replaceChildren(...(l.length?items(l):[el('li',$('homeQ').value.trim()?'검색 결과가 없습니다.':filter==='hot'?'추천이나 댓글이 달리면 여기에 올라옵니다.':'아직 글이 없습니다.')]));renderTable()}
-function renderTable(){const l=all().filter(g=>found(g,'menuQ')),pages=Math.max(1,Math.ceil(l.length/10));page=Math.min(page,pages);
- $('menuList').replaceChildren(...l.slice((page-1)*10,page*10).map((g,i)=>{const tr=el('tr'),t=el('td');t.className='t';t.append(titleBtn(g));tr.append(el('td',String(l.length-(page-1)*10-i)),t,...[g.category||'-',writer(g),g.date,String(nRec(g)),String(nCm(g))].map(x=>el('td',x)));return tr}));
- $('pager').replaceChildren(...Array.from({length:pages},(_,i)=>{const b=el('button',String(i+1));b.className=i+1===page?'on':'';b.onclick=()=>{page=i+1;renderTable()};return b}))}
-function open(g){const blocks=g.blocks||[{type:'image',value:g.image},{type:'text',value:g.description}];
- const mine=user&&(recs[g.id]||[]).includes(user.uid),r=el('button',(mine?'추천 취소 ':'추천 ')+nRec(g));r.className='act'+(mine?' on':'');
- r.onclick=()=>{if(!user)return login();recs[g.id]=mine?recs[g.id].filter(u=>u!==user.uid):[...(recs[g.id]||[]),user.uid];save('dcRecs',recs);render();open(g)};
- const list=visible(g).map(c=>{const who=nicks[c.uid]||c.name,d=el('div',who+' : '+c.text+' ');d.className='cm';d.append(reportBtn({targetId:c.id,type:'댓글',title:g.title,author:who,content:c.text,image:''},()=>open(g)));return d});
- const f=el('form'),input=el('input'),send=el('button','댓글 등록');input.className='field';input.placeholder='댓글을 입력하세요';input.maxLength=300;send.className='pill';f.append(input,send);
- f.onsubmit=e=>{e.preventDefault();if(!user)return login();const text=input.value.trim();if(!text)return;if(!myNick())return askNick();(comments[g.id]||=[]).push({id:g.id+'-'+Date.now()+'-'+user.uid.slice(0,6),uid:user.uid,name:myNick(),text});save('dcComments',comments);render();open(g)};
- $('dlg').classList.add('full');$('dlgBody').replaceChildren(el('h2',g.title),el('small',writer(g)+' · '+g.date),...blocks.map(b=>{if(b.type==='text')return el('p',b.value);const i=el('img');i.src=b.value;i.alt='';return i}),r,el('h3','댓글 '+nCm(g)),...list,f);
- const img=(blocks.find(b=>b.type==='image')||{}).value||'';r.after(reportBtn({targetId:g.id,type:'글',title:g.title,author:writer(g),content:blocks.filter(b=>b.type==='text').map(b=>b.value).join('\n').slice(0,2000),image:img.length<700000?img:''},()=>$('dlg').close()));
- if(user&&g.uid===user.uid&&g.firestoreId){const d=el('button','이 글 삭제');d.className='act';let armed=false;d.onclick=async()=>{if(!armed){armed=true;d.textContent='한 번 더 누르면 삭제';return}d.disabled=true;try{await fb.deleteDoc(fb.doc(fb.db,'posts',g.firestoreId));$('dlg').close()}catch(e){notice('글을 삭제하지 못했습니다: '+e.code)} };$('dlgBody').append(d)}
- if(!$('dlg').open)$('dlg').showModal()}
+function found(g,id){const q=$(id).value.trim().toLowerCase();return!q||[g.title,writer(g),...(g.blocks||[]).filter(b=>b.type==='text').map(b=>b.value)].join(' ').toLowerCase().includes(q)}
+function render(){
+ const l=all().filter(g=>(!cat||g.category===cat)&&found(g,'homeQ'));
+ let v=l.slice();
+ if(filter==='hot')v=v.filter(g=>nRec(g)+nCm(g)).sort((a,b)=>nRec(b)+nCm(b)-nRec(a)-nCm(a)).slice(0,5);
+ else if(filter==='latest')v=v.slice(0,5);
+ $('homeList').replaceChildren(...(v.length?items(v):[el('li',$('homeQ').value.trim()?'검색 결과가 없습니다.':filter==='hot'?'추천이나 댓글이 달리면 여기에 올라옵니다.':'아직 글이 없습니다.')]));
+ renderTable();
+}
+function renderTable(){
+ const l=all().filter(g=>found(g,'menuQ')),pages=Math.max(1,Math.ceil(l.length/10));page=Math.min(page,pages);
+ $('menuList').replaceChildren(...l.slice((page-1)*10,page*10).map((g,i)=>{
+  const tr=el('tr'),t=el('td');t.className='t';t.append(titleBtn(g));
+  tr.append(el('td',String(l.length-(page-1)*10-i)),t,...[g.category||'-',writer(g),g.date,String(nRec(g)),String(nCm(g))].map(x=>el('td',x)));return tr;
+ }));
+ $('pager').replaceChildren(...Array.from({length:pages},(_,i)=>{const b=el('button',String(i+1));b.type='button';b.className=i+1===page?'on':'';b.onclick=()=>{page=i+1;renderTable()};return b}));
+}
+
+function renderPost(g,keepDraft=false){
+ const prev=$('dlgBody').querySelector('#cmInput');
+ const draft=keepDraft&&prev?prev.value:'',hadFocus=keepDraft&&prev&&document.activeElement===prev;
+ dlgMode='post';dlgPostId=g.id;
+ const blocks=g.blocks&&g.blocks.length?g.blocks:[{type:'image',value:g.image||''},{type:'text',value:g.description||''}];
+ const mine=user&&(recs[g.id]||[]).includes(user.uid),r=el('button',(mine?'추천 취소 ':'추천 ')+nRec(g));r.type='button';r.className='act'+(mine?' on':'');
+ r.onclick=async()=>{
+  if(!user)return login();
+  if(r.disabled)return;r.disabled=true;
+  const res=await rpc('dc_toggle_like',{p_token:getToken(),p_post_id:g.id});
+  r.disabled=false;
+  if(!res||!res.ok){notice((res&&res.message)||'추천을 저장하지 못했습니다.');return}
+  recs[g.id]=res.liked?[...(recs[g.id]||[]).filter(u=>u!==user.uid),user.uid]:(recs[g.id]||[]).filter(u=>u!==user.uid);
+  render();renderPost(g,true);
+ };
+ const list=visible(g).map(c=>{
+  const who=nicks[c.uid]||c.name,d=el('div');d.className='cm';
+  d.append(el('span',who+' : '+c.text+' '));
+  if(user&&(c.uid===user.uid||g.uid===user.uid)){
+   const del=el('button','삭제');del.type='button';del.style.cssText='font-size:11px;color:var(--blue);margin-right:8px;text-decoration:underline;padding:0';
+   del.onclick=async()=>{const res=await rpc('dc_delete_comment',{p_token:getToken(),p_comment_id:c.id});if(!res||!res.ok)return notice((res&&res.message)||'댓글을 지우지 못했습니다.');await refreshAll();const ng=remotePosts.find(x=>x.id===g.id);if(ng)renderPost(ng,true)};
+   d.append(del);
+  }
+  d.append(reportBtn({targetId:c.id,type:'댓글',title:g.title,author:who,content:c.text,image:''},()=>{const ng=remotePosts.find(x=>x.id===g.id);if(ng&&$('dlg').open)renderPost(ng,true);render()}));
+  return d;
+ });
+ const f=el('form'),input=el('input'),send=el('button','댓글 등록');
+ input.className='field';input.id='cmInput';input.placeholder='댓글을 입력하세요';input.maxLength=300;input.value=draft;send.className='pill';send.type='submit';f.append(input,send);
+ f.onsubmit=async e=>{
+  e.preventDefault();if(!user)return login();const text=input.value.trim();if(!text)return;if(!myNick())return askNick();
+  send.disabled=true;
+  const res=await rpc('dc_add_comment',{p_token:getToken(),p_post_id:g.id,p_text:text});
+  send.disabled=false;
+  if(!res||!res.ok){notice((res&&res.message)||'댓글을 등록하지 못했습니다.');return}
+  await refreshAll();const ng=remotePosts.find(x=>x.id===g.id);if(ng&&$('dlg').open)renderPost(ng,true);
+ };
+ $('dlg').classList.add('full');
+ $('dlgBody').replaceChildren(el('h2',g.title),el('small',writer(g)+' · '+g.date),...blocks.map(b=>{if(b.type==='text')return el('p',b.value);const i=el('img');i.src=b.value;i.alt='';i.loading='lazy';return i}),r,el('h3','댓글 '+nCm(g)),...list,f);
+ const img=(blocks.find(b=>b.type==='image')||{}).value||'';
+ r.after(reportBtn({targetId:g.id,type:'글',title:g.title,author:writer(g),content:blocks.filter(b=>b.type==='text').map(b=>b.value).join('\n').slice(0,2000),image:img.length<380000?img:''},()=>{$('dlg').close()}));
+ if(user&&g.uid===user.uid){
+  const d=el('button','이 글 삭제');d.type='button';d.className='act';let armed=false;
+  d.onclick=async()=>{
+   if(!armed){armed=true;d.textContent="한 번 더 누르면 삭제";return}
+   d.disabled=true;
+   const res=await rpc('dc_delete_post',{p_token:getToken(),p_post_id:g.id});
+   d.disabled=false;
+   if(!res||!res.ok)return notice((res&&res.message)||'글을 삭제하지 못했습니다.');
+   await refreshAll();$('dlg').close();renderCats();render();
+  };
+  $('dlgBody').append(d);
+ }
+ if(hadFocus)input.focus();
+}
+
+function open(g){
+ if(!$('dlg').open)$('dlg').showModal();
+ renderPost(g,false);
+}
+$('dlg').addEventListener('close',()=>{dlgPostId=null;dlgMode=''});
+
 const preset=['MOUNTAIN','OCEAN','FOREST','LAKE','DESERT','LANDSCAPE','OTHER'];
-function renderCats(){const names=[...new Set(posts.map(p=>p.category).filter(c=>c&&!preset.includes(c)))];if(!names.includes(cat))cat='';
- const make=k=>{const b=el('button',k||'전체');b.className=k===cat?'on':'';b.onclick=()=>{cat=k;$('catMore').hidden=true;renderCats();render()};return b};
+function renderCats(){const names=[...new Set(all().map(p=>p.category).filter(c=>c&&!preset.includes(c)))];if(!names.includes(cat))cat='';
+ const make=k=>{const b=el('button',k||'전체');b.type='button';b.className=k===cat?'on':'';b.onclick=()=>{cat=k;$('catMore').hidden=true;renderCats();render()};return b};
  const rest=names.slice(5),row=['',...names.slice(0,5)].map(make);
- if(rest.length){const m=el('button','...');m.className=rest.includes(cat)?'on':'';m.title='분류 더 보기';m.onclick=()=>$('catMore').hidden=!$('catMore').hidden;row.push(m)}else $('catMore').hidden=true;
+ if(rest.length){const m=el('button','...');m.type='button';m.className=rest.includes(cat)?'on':'';m.title='분류 더 보기';m.onclick=()=>$('catMore').hidden=!$('catMore').hidden;row.push(m)}else $('catMore').hidden=true;
  $('cats').replaceChildren(...row);$('catMore').replaceChildren(...rest.map(make));
  $('catList').replaceChildren(...names.map(n=>{const o=el('option');o.value=n;return o}))}
 document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('[data-f]').forEach(x=>x.classList.toggle('on',x===b));render()});
-// 편집기
+
 function block(type,node,getValue){const w=el('div');w.className='block';w.get=()=>({type,value:getValue()});const t=el('div');t.className='tools';
- for(const [n,f] of [['위로',()=>w.previousElementSibling?.before(w)],['아래로',()=>w.nextElementSibling?.after(w)],['삭제',()=>w.remove()]]){const b=el('button',n);b.type='button';b.onclick=f;t.append(b)}
+ for(const[n,f]of[['위로',()=>w.previousElementSibling?.before(w)],['아래로',()=>w.nextElementSibling?.after(w)],['삭제',()=>w.remove()]]){const b=el('button',n);b.type='button';b.onclick=f;t.append(b)}
  w.append(node,t);$('blocks').append(w)}
 function addText(){const a=el('textarea');a.className='field';a.placeholder='자유롭게 글을 써 주세요';block('text',a,()=>a.value.trim())}
 $('addText').onclick=addText;
 async function addImage(f){try{const bm=await createImageBitmap(f),k=Math.min(1,1200/Math.max(bm.width,bm.height)),c=el('canvas');c.width=bm.width*k;c.height=bm.height*k;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bm,0,0,c.width,c.height);const i=el('img');i.src=c.toDataURL('image/jpeg',.8);block('image',i,()=>i.src)}catch{notice('이 그림 파일은 열 수 없습니다.')}}
 $('files').onchange=async e=>{for(const f of e.target.files)await addImage(f);e.target.value=''};
-addEventListener('paste',e=>{if($('new').hidden)return;const imgs=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'));if(imgs.length){e.preventDefault();imgs.forEach(addImage)}});
+addEventListener('paste',e=>{if($('new').hidden)return;const imgs=[...(e.clipboardData?.files||[])].filter(f=>f.type.startsWith('image/'));if(imgs.length){e.preventDefault();imgs.forEach(addImage)}});
 $('addDraw').onclick=()=>{const c=el('canvas');c.width=800;c.height=450;c.style.cssText='width:100%;touch-action:none;background:#fff;border-radius:8px';const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,800,450);let down=false,used=false;
  const color=el('input');color.type='color';color.value='#2563b8';const size=el('input');size.type='range';size.min=2;size.max=40;size.value=6;
  const pos=e=>{const r=c.getBoundingClientRect();return[(e.clientX-r.left)*800/r.width,(e.clientY-r.top)*450/r.height]};
  c.onpointerdown=e=>{down=used=true;c.setPointerCapture(e.pointerId);x.beginPath();x.moveTo(...pos(e))};c.onpointerup=c.onpointercancel=()=>down=false;
  c.onpointermove=e=>{if(!down)return;x.strokeStyle=color.value;x.lineWidth=size.value;x.lineCap='round';x.lineTo(...pos(e));x.stroke()};
  const box=el('div'),t=el('div');t.className='tools';t.append('색',color,'굵기',size);box.append(c,t);block('image',box,()=>used?c.toDataURL('image/jpeg',.85):'')};
-$('form').onsubmit=async e=>{e.preventDefault();if(!user)return login();if(!myNick())return askNick();const blocks=[...$('blocks').children].map(w=>w.get()).filter(b=>b.value);if(!blocks.length)return notice('글이나 그림을 하나 이상 넣어 주세요.');
- const post={uid:user.uid,author:myNick(),id:'custom-'+Date.now(),title:$('title').value.trim(),category:$('category').value.trim(),date:new Date().toLocaleDateString('sv-SE'),blocks};
- const submit=e.submitter; if(submit)submit.disabled=true;try{for(let i=0;i<post.blocks.length;i++){const b=post.blocks[i];if(b.type==='image'&&b.value.startsWith('data:')){const path=`posts/${user.uid}/${post.id}/${i}.jpg`,r=fb.storageRef(fb.storage,path);await fb.uploadString(r,b.value,'data_url');b.value=await fb.getDownloadURL(r)}}await fb.addDoc(fb.collection(fb.db,'posts'),{...post,createdAt:fb.serverTimestamp()});e.target.reset();$('blocks').replaceChildren();addText();go('galleries')}catch(err){console.error(err);notice('게시하지 못했습니다: '+(err.code||err.message))}finally{if(submit)submit.disabled=false}};
-function notice(m){$('dlg').classList.remove('full');$('dlgBody').replaceChildren(el('p',m));if(!$('dlg').open)$('dlg').showModal()}
-// 화면 이동, 로그인, 방문 기록
-function route(){let v=location.hash.slice(1);if(!['galleries','new','room'].includes(v))v='home';
- if(v!=='home'&&!user){pending=v;history.replaceState(null,'','#home');v='home';login()}
- for(const id of ['home','galleries','new','room'])$(id).hidden=id!==v;if(v!=='room')leave();scrollTo(0,0);record(v)}
+
+async function uploadImageData(dataUrl){
+ const m=/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]*)$/.exec(dataUrl);
+ if(!m)return dataUrl;
+ const mime=m[1].toLowerCase()==='image/jpg'?'image/jpeg':m[1].toLowerCase();
+ const bin=atob(m[2]),bytes=new Uint8Array(bin.length);
+ for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ const blob=new Blob([bytes],{type:mime});
+ const ext=mime==='image/png'?'png':mime==='image/webp'?'webp':mime==='image/gif'?'gif':'jpg';
+ const path=user.uid+'/'+uuid()+'.'+ext;
+ const{error}=await sb.storage.from('dc-gallery').upload(path,blob,{contentType:mime,cacheControl:'31536000',upsert:false});
+ if(error)throw new Error(error.message||'그림 업로드에 실패했습니다.');
+ return sb.storage.from('dc-gallery').getPublicUrl(path).data.publicUrl;
+}
+
+$('form').onsubmit=async e=>{
+ e.preventDefault();if(!user)return login();if(!myNick())return askNick();
+ const raw=[...$('blocks').children].map(w=>w.get()).filter(b=>b.value);
+ if(!raw.length)return notice('글이나 그림을 하나 이상 넣어 주세요.');
+ const btn=e.target.querySelector('.pill');btn.disabled=true;const oldTxt=btn.textContent;btn.textContent='올리는 중...';
+ try{
+  const blocks=[];
+  for(const b of raw)blocks.push(b.type==='image'&&b.value.startsWith('data:')?{type:'image',value:await uploadImageData(b.value)}:b);
+  const res=await rpc('dc_create_post',{p_token:getToken(),p_title:$('title').value.trim(),p_category:$('category').value.trim(),p_blocks:blocks});
+  if(!res||!res.ok){notice((res&&res.message)||'게시하지 못했습니다.');return}
+  e.target.reset();$('blocks').replaceChildren();addText();
+  await refreshAll();go('galleries');
+ }catch(err){notice('게시하지 못했습니다: '+(err&&err.message?err.message:err))}
+ finally{btn.disabled=false;btn.textContent=oldTxt}
+};
+
+function notice(m){dlgMode='info';dlgPostId=null;$('dlg').classList.remove('full');$('dlgBody').replaceChildren(el('p',m));if(!$('dlg').open)$('dlg').showModal()}
+
+function route(){
+ let v=location.hash.slice(1);if(!['galleries','new','room'].includes(v))v='home';
+ if(v!=='home'&&!user){
+  if(booting&&getToken()){pending=v;history.replaceState(null,'','#home');v='home'}
+  else{pending=v;history.replaceState(null,'','#home');v='home';login()}
+ }
+ for(const id of['home','galleries','new','room'])$(id).hidden=id!==v;
+ if(v!=='room')leave();scrollTo(0,0);record(v);
+}
 function go(v){if(location.hash==='#'+v)route();else location.hash=v}
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const v=b.dataset.go;if(v==='home'||user)go(v);else{pending=v;login()}});
-async function login(){if(!fb)return notice(firebaseConfig.apiKey?'로그인 모듈을 불러오는 중이거나 불러오지 못했습니다. 잠시 후 다시 눌러 주세요.':'Firebase 설정값이 비어 있어 Google 로그인을 할 수 없습니다. 파일 안의 firebaseConfig를 채워 주세요.');
- try{await fb.signInWithPopup(fb.auth,new fb.GoogleAuthProvider())}catch(e){notice('로그인하지 못했습니다: '+e.code)}}
-$('authBtn').onclick=()=>user?fb.signOut(fb.auth):login();
-async function record(page){if(!user||lastLog===user.uid+page)return;lastLog=user.uid+page;
- try{await fb.addDoc(fb.collection(fb.db,'visits'),{uid:user.uid,name:user.displayName,email:user.email,page,at:fb.serverTimestamp()})}catch(e){console.warn('방문 기록 실패',e.code)}}
-$('logBtn').onclick=async()=>{try{const s=await fb.getDocs(fb.query(fb.collection(fb.db,'visits'),fb.where('uid','==',user.uid)));
- const rows=s.docs.map(d=>d.data()).filter(d=>d.at).sort((a,b)=>b.at.seconds-a.at.seconds).slice(0,30);
- notice(rows.map(r=>r.at.toDate().toLocaleString('ko-KR')+'  '+r.page).join('\n')||'기록이 없습니다.')}catch(e){notice('기록을 불러오지 못했습니다: '+e.code)}};
-addEventListener('hashchange',route);// 화상 회의 (WebRTC, 신호 교환은 Firestore)
-// TURN 서버: Metered에서 발급받은 도메인과 자격 증명용 API Key를 넣으세요. (Secret Key는 넣지 마세요)
-const TURN_DOMAIN=''; // 예: myapp.metered.live
+
+function login(){
+ $('loginMsg').textContent='';
+ if(!$('loginDlg').open)$('loginDlg').showModal();
+ setTimeout(()=>$('loginUser')?.focus(),50);
+}
+$('loginCancel').onclick=()=>$('loginDlg').close();
+$('googleLoginBtn').onclick=async()=>{
+ const btn=$('googleLoginBtn');btn.disabled=true;$('loginMsg').textContent='';
+ try{
+  if(location.protocol==='file:'){
+   $('loginMsg').textContent='Google 로그인은 localhost 주소에서만 됩니다. DC-Gallery 안의 "갤러리_실행.bat"을 실행하거나, 아래 아이디·비밀번호로 로그인해 주세요.';
+   return;
+  }
+  const u='https://www.gstatic.com/firebasejs/10.12.2/firebase-';
+  const[a,b]=await Promise.all([import(u+'app.js'),import(u+'auth.js')]);
+  const app=a.getApps().length?a.getApp():a.initializeApp(firebaseConfig),auth=b.getAuth(app);
+  const cred=await b.signInWithPopup(auth,new b.GoogleAuthProvider());
+  const idToken=await cred.user.getIdToken(true);
+  try{await b.signOut(auth)}catch{}
+  const r=await fetch(SB_URL+'/functions/v1/dc-google-login',{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY},body:JSON.stringify({idToken})});
+  const out=await r.json().catch(()=>({ok:false,message:'로그인 서버 응답 오류 ('+r.status+')'}));
+  if(!out||!out.ok){$('loginMsg').textContent=(out&&out.message)||'Google 로그인에 실패했습니다.';return}
+  await applyLogin(out);
+ }catch(e){
+  const code=e&&e.code||'';
+  if(code==='auth/unauthorized-domain')$('loginMsg').textContent='이 주소는 Google 로그인 승인 도메인이 아닙니다. 아이디·비밀번호로 로그인하거나 갤러리_실행.bat을 사용해 주세요.';
+  else if(code==='auth/popup-closed-by-user'||code==='auth/cancelled-popup-request')$('loginMsg').textContent='';
+  else $('loginMsg').textContent='Google 로그인 실패: '+(code||e&&e.message||e);
+ }finally{btn.disabled=false}
+};
+
+async function doPasswordAuth(mode){
+ const u=$('loginUser').value.trim(),p=$('loginPass').value,n=$('loginNick').value.trim();
+ $('loginMsg').textContent='';
+ if(!u||!p){$('loginMsg').textContent='아이디와 비밀번호를 입력해 주세요.';return}
+ const btn=mode==='login'?$('loginSubmit'):$('regBtn');btn.disabled=true;
+ const res=await rpc(mode==='login'?'dc_login':'dc_register',mode==='login'?{p_username:u,p_password:p}:{p_username:u,p_password:p,p_nick:n});
+ btn.disabled=false;
+ if(!res||!res.ok){$('loginMsg').textContent=(res&&res.message)||'요청을 처리하지 못했습니다.';return}
+ await applyLogin(res);
+}
+$('idLoginForm').onsubmit=e=>{e.preventDefault();doPasswordAuth('login')};
+$('regBtn').onclick=()=>doPasswordAuth('register');
+
+async function applyLogin(out){
+ setToken(out.token);
+ user={uid:out.userId,username:out.username,label:out.label||out.username||'사용자'};
+ if(out.nick)nicks[user.uid]=out.nick;
+ lastLog='';
+ if($('loginDlg').open)$('loginDlg').close();
+ showUser();
+ await refreshAll();
+ watchRooms();renderCats();render();
+ const n=pending;pending=null;
+ if(n)go(n);else record(location.hash.slice(1)||'home');
+ migrateLocalDrafts();
+ if(!myNick())askNick();
+}
+
+function doLogout(){
+ const t=getToken();setToken('');user=null;lastLog='';pending=null;booting=false;
+ leave();leaveRoomsWatch();
+ if($('nickDlg').open)$('nickDlg').close();
+ if($('dlg').open)$('dlg').close();
+ if($('loginDlg').open)$('loginDlg').close();
+ showUser();renderCats();render();go('home');
+ if(t)rpc('dc_logout',{p_token:t});
+}
+$('authBtn').onclick=()=>user?doLogout():login();
+
+async function record(page){
+ if(!user||lastLog===user.uid+page)return;
+ lastLog=user.uid+page;
+ await rpc('dc_record_visit',{p_token:getToken(),p_page:page});
+}
+$('logBtn').onclick=async()=>{
+ const res=await rpc('dc_my_visits',{p_token:getToken()});
+ if(!res||!res.ok)return notice((res&&res.message)||'기록을 불러오지 못했습니다.');
+ notice(res.rows.map(r=>new Date(r.at).toLocaleString('ko-KR')+'  '+r.page).join('\n')||'기록이 없습니다.');
+};
+
+addEventListener('hashchange',route);
+const TURN_DOMAIN='';
 const TURN_API_KEY='';
 async function getIceServers(){const base=[{urls:'stun:stun.l.google.com:19302'}];if(!TURN_DOMAIN||!TURN_API_KEY)return base;
  try{const r=await fetch(`https://${TURN_DOMAIN}/api/v1/turn/credentials?apiKey=${TURN_API_KEY}`);if(!r.ok)throw new Error(r.status);return await r.json()}catch(e){console.warn('TURN 정보를 가져오지 못함',e);return base}}
-let call=null,stopRooms=null,joining=false;
-async function publishNick(){if(!fb||!myNick())return;try{await fb.setDoc(fb.doc(fb.db,'users',user.uid),{nick:myNick()})}catch(e){notice('닉네임을 등록하지 못했습니다: '+e.code)}}
-function watchRooms(){stopRooms?.();stopRooms=null;$('rooms').replaceChildren();if(!user)return leave();
- stopRooms=fb.onSnapshot(fb.query(fb.collection(fb.db,'rooms'),fb.where('members','array-contains',user.uid)),snap=>{
-  const list=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.at-a.at).slice(0,10);
-  $('rooms').replaceChildren(...list.map(r=>{const li=el('li'),b=el('button',r.names.join(', ')+' · '+new Date(r.at).toLocaleString('ko-KR')+' · 참여');b.onclick=()=>join(r);const j=el('a','Jitsi로 참여 (새 창)');j.href='https://meet.jit.si/dcgallery-'+r.id;j.target='_blank';j.rel='noopener';j.onclick=leave;j.style.color='var(--blue)';li.append(b,j);return li}))},e=>notice('회의 목록 오류: '+e.code))}
-$('makeRoom').onclick=async()=>{if(!myNick())return askNick();const names=[...new Set($('friends').value.split(',').map(x=>x.trim()).filter(Boolean))];
+let call=null,roomTimer=null,joining=false;
+
+function leaveRoomsWatch(){if(roomTimer)clearInterval(roomTimer);roomTimer=null;$('rooms').replaceChildren()}
+async function loadRooms(){
+ if(!user)return;
+ const res=await rpc('dc_my_rooms',{p_token:getToken()});
+ if(!user||!res||!res.ok)return;
+ $('rooms').replaceChildren(...res.rows.map(r=>{
+  const li=el('li'),b=el('button',r.names.join(', ')+' · '+new Date(r.at).toLocaleString('ko-KR')+' · 참여');
+  b.onclick=()=>join(r);
+  const j=el('a','Jitsi로 참여 (새 창)');j.href='https://meet.jit.si/dcgallery-'+r.id;j.target='_blank';j.rel='noopener';j.onclick=leave;j.style.color='var(--blue)';
+  li.append(b,' ',j);return li;
+ }));
+}
+function watchRooms(){
+ leaveRoomsWatch();
+ if(!user){leave();return}
+ loadRooms();roomTimer=setInterval(()=>{if(!document.hidden)loadRooms()},5000);
+}
+$('makeRoom').onclick=async()=>{
+ if(!user)return login();if(!myNick())return askNick();
+ const names=[...new Set($('friends').value.split(',').map(x=>x.trim()).filter(Boolean))];
  if(!names.length||names.length>3)return notice('친구 닉네임을 1명에서 3명까지 입력해 주세요.');
- try{const ids=[user.uid];for(const n of names){const q=await fb.getDocs(fb.query(fb.collection(fb.db,'users'),fb.where('nick','==',n)));const found=q.docs.filter(d=>d.id!==user.uid);
-   if(found.length!==1)return notice(found.length?`"${n}" 닉네임이 여러 명입니다. 친구에게 다른 닉네임으로 바꿔 달라고 해 주세요.`:`"${n}" 닉네임을 찾을 수 없습니다.`);ids.push(found[0].id)}
-  const data={members:ids,names:[myNick(),...names],at:Date.now()},ref=await fb.addDoc(fb.collection(fb.db,'rooms'),data);join({id:ref.id,...data})}catch(e){notice('회의를 만들지 못했습니다: '+e.code)}};
-function video(id,label,stream){let f=$('v-'+id);if(!f){f=el('figure');f.id='v-'+id;const v=el('video');v.autoplay=v.playsInline=true;v.muted=id===user.uid;f.append(v,el('figcaption',label));$('videos').append(f)}f.firstChild.srcObject=stream}
-const send=(c,to,type,data)=>fb.addDoc(fb.collection(fb.db,'rooms',c.room.id,'signals'),{from:user.uid,to,type,data:JSON.stringify(data||null),t:Date.now()}).catch(e=>console.warn(e));
+ const res=await rpc('dc_make_room',{p_token:getToken(),p_names:names});
+ if(!res||!res.ok)return notice((res&&res.message)||'회의를 만들지 못했습니다.');
+ $('friends').value='';loadRooms();join(res.room);
+};
+function video(id,label,stream){let f=$('v-'+id);if(!f){f=el('figure');f.id='v-'+id;const v=el('video');v.autoplay=v.playsInline=true;v.muted=id===user?.uid;f.append(v,el('figcaption',label));$('videos').append(f)}f.firstChild.srcObject=stream}
+const send=(c,to,type,data)=>rpc('dc_send_signal',{p_token:getToken(),p_room_id:c.room.id,p_to:to,p_type:type,p_data:JSON.stringify(data||null)});
 function drop(c,id){c.peers[id]?.close();delete c.peers[id];$('v-'+id)?.remove()}
 function peer(c,id){drop(c,id);const pc=c.peers[id]=new RTCPeerConnection({iceServers:c.servers});
  c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));pc.onicecandidate=e=>e.candidate&&send(c,id,'ice',e.candidate);
- pc.ontrack=e=>video(id,c.room.names[c.room.members.indexOf(id)],e.streams[0]);
+ pc.ontrack=e=>video(id,c.room.names[c.room.members.indexOf(id)]||'참가자',e.streams[0]);
  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')$('callState').textContent='연결에 실패했습니다. 다른 네트워크에서 다시 시도해 주세요.'};return pc}
-async function flush(c,id){const pc=c.peers[id];if(!pc?.remoteDescription)return;for(const x of (c.ice[id]||[]).splice(0))await pc.addIceCandidate(x).catch(()=>{})}
-async function handle(c,m){if(call!==c)return;const d=JSON.parse(m.data),id=m.from;let pc=c.peers[id];
+async function flush(c,id){const pc=c.peers[id];if(!pc?.remoteDescription)return;for(const x of(c.ice[id]||[]).splice(0))await pc.addIceCandidate(x).catch(()=>{})}
+async function handle(c,m){if(call!==c)return;let d;try{d=JSON.parse(m.data)}catch{return}const id=m.from;let pc=c.peers[id];
  if(m.type==='join'){c.ice[id]=[];pc=peer(c,id);await pc.setLocalDescription(await pc.createOffer());send(c,id,'offer',pc.localDescription)}
  else if(m.type==='offer'){if(pc?.signalingState==='have-local-offer'&&user.uid<id)return;pc=peer(c,id);await pc.setRemoteDescription(d);await pc.setLocalDescription(await pc.createAnswer());send(c,id,'answer',pc.localDescription);await flush(c,id)}
  else if(m.type==='answer'&&pc?.signalingState==='have-local-offer'){await pc.setRemoteDescription(d);await flush(c,id)}
  else if(m.type==='ice'){(c.ice[id]||=[]).push(d);await flush(c,id)}
  else if(m.type==='bye')drop(c,id)}
-async function join(room){if(joining)return;joining=true;leave();try{
+async function join(room){if(joining||!user)return;joining=true;leave();try{
  const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});
- if($('room').hidden){stream.getTracks().forEach(t=>t.stop());return}
- const servers=await getIceServers(),c=call={room,stream,servers,peers:{},ice:{}},q=fb.query(fb.collection(fb.db,'rooms',room.id,'signals'),fb.where('to','==',user.uid));
- for(const d of (await fb.getDocs(q)).docs)await fb.deleteDoc(d.ref);
- let chain=Promise.resolve();c.stop=fb.onSnapshot(q,snap=>snap.docChanges().filter(x=>x.type==='added').sort((a,b)=>a.doc.data().t-b.doc.data().t).forEach(x=>{chain=chain.then(()=>handle(c,x.doc.data())).then(()=>fb.deleteDoc(x.doc.ref)).catch(e=>console.warn(e))}));
- video(user.uid,myNick()+' (나)',stream);$('callTools').hidden=false;$('micBtn').textContent='마이크 끄기';$('camBtn').textContent='카메라 끄기';$('callState').textContent='회의에 들어왔습니다. 친구가 "참여"를 누르면 연결됩니다.';
- room.members.filter(id=>id!==user.uid).forEach(id=>send(c,id,'join'))
-}catch(e){leave();notice('카메라, 마이크 또는 연결 오류: '+(e.code||e.name))}finally{joining=false}}
+ if($('room').hidden||!user){stream.getTracks().forEach(t=>t.stop());return}
+ const servers=await getIceServers(),c=call={room,stream,servers,peers:{},ice:{}};
+ await rpc('dc_poll_signals',{p_token:getToken(),p_room_id:room.id});
+ let busy=false;
+ const timer=setInterval(async()=>{
+  if(busy||call!==c)return;busy=true;
+  try{const res=await rpc('dc_poll_signals',{p_token:getToken(),p_room_id:room.id});if(res&&res.ok&&call===c)for(const m of res.rows)await handle(c,m).catch(e=>console.warn(e))}catch{}
+  finally{busy=false}
+ },1000);
+ c.stop=()=>clearInterval(timer);
+ video(user.uid,myNick()+' (나)',stream);$('callTools').hidden=false;$('micBtn').textContent='마이크 끄기';$('camBtn').textContent="카메라 끄기";
+ $('callState').textContent='회의에 들어왔습니다. 친구가 "참여"를 누르면 연결됩니다.';
+ room.members.filter(id=>id!==user.uid).forEach(id=>send(c,id,'join'));
+ }catch(e){leave();notice('카메라, 마이크 또는 연결 오류: '+(e.code||e.name))}finally{joining=false}}
 function leave(){const c=call;if(!c)return;call=null;c.stop?.();for(const id of c.room.members)if(user&&id!==user.uid)send(c,id,'bye');Object.values(c.peers).forEach(p=>p.close());c.stream.getTracks().forEach(t=>t.stop());$('videos').replaceChildren();$('callTools').hidden=true;$('callState').textContent=''}
-function toggle(kind,btn,name){if(!call)return;call.stream.getTracks().filter(t=>t.kind===kind).forEach(t=>{t.enabled=!t.enabled;$(btn).textContent=name+(t.enabled?' 끄기':' 켜기')})}
-$('micBtn').onclick=()=>toggle('audio','micBtn','마이크');$('camBtn').onclick=()=>toggle('video','camBtn','카메라');$('leaveBtn').onclick=leave;addEventListener('pagehide',leave);
-// 신고: 3일 동안 숨기고, 내역은 관리자만 볼 수 있음
-const ADMIN_EMAIL=''; // 운영자(본인) Google 이메일. 보안 규칙에도 같은 값을 넣으세요.
+function toggle(kind,btn,name){if(!call)return;call.stream.getTracks().filter(t=>t.kind===kind).forEach(t=>{t.enabled=!t.enabled;$(btn).textContent=name+(t.enabled?" 끄기":' 켜기')})}
+$('micBtn').onclick=()=>toggle('audio','micBtn','마이크');$('camBtn').onclick=()=>toggle('video','camBtn',"카메라");$('leaveBtn').onclick=leave;addEventListener('pagehide',leave);
+
 const DAYS=3;
-function reportBtn(info,after){const b=el('button','신고');b.type='button';b.className='act';b.style.padding='4px 12px';let armed=false;
- b.onclick=async()=>{if(!user)return login();if(!armed){armed=true;b.textContent='한 번 더 누르면 신고';return}b.disabled=true;
-  const until=Date.now()+DAYS*864e5;try{const w=fb.writeBatch(fb.db);w.set(fb.doc(fb.db,'hidden',info.targetId),{until});
-   w.set(fb.doc(fb.collection(fb.db,'reports')),{...info,reporterUid:user.uid,reporter:myNick()||'사용자',at:Date.now(),until});await w.commit();hidden[info.targetId]=until;render();after()}catch(e){notice('신고하지 못했습니다: '+e.code)}};return b}
-$('repBtn').onclick=async()=>{try{const q=await fb.getDocs(fb.collection(fb.db,'reports'));const rows=q.docs.map(d=>d.data()).sort((a,b)=>b.at-a.at);
- notice('');$('dlg').classList.add('full');$('dlgBody').replaceChildren(el('h2','신고 내역'),...(rows.length?rows.map(r=>{const d=el('div');d.className='cm';const t=el('p',`[${r.type}] ${r.title}\n작성자: ${r.author} / 신고자: ${r.reporter}\n신고: ${new Date(r.at).toLocaleString('ko-KR')} / 숨김 해제: ${new Date(r.until).toLocaleString('ko-KR')}\n\n${r.content}`);d.append(t);if(r.image){const i=el('img');i.src=r.image;i.alt='';d.append(i)}return d}):[el('p','신고 내역이 없습니다.')]))}catch(e){notice('신고 내역을 불러오지 못했습니다: '+e.code)}};
+function reportBtn(info,after){
+ const b=el('button','신고');b.type='button';b.className='act';b.style.padding='4px 12px';let armed=false;
+ b.onclick=async()=>{
+  if(!user)return login();
+  if(!armed){armed=true;b.textContent="한 번 더 누르면 신고";return}
+  b.disabled=true;
+  const res=await rpc('dc_report',{p_token:getToken(),p_target_id:info.targetId,p_type:info.type,p_title:info.title,p_author:info.author,p_content:info.content,p_image:info.image||''});
+  b.disabled=false;
+  if(!res||!res.ok)return notice((res&&res.message)||'신고하지 못했습니다.');
+  hidden[info.targetId]=res.until||Date.now()+DAYS*864e5;render();after();refreshAll();
+ };
+ return b;
+}
+$('repBtn').onclick=async()=>{
+ const res=await rpc('dc_list_reports',{p_token:getToken()});
+ if(!res||!res.ok)return notice((res&&res.message)||'신고 내역을 불러오지 못했습니다.');
+ const rows=res.rows||[];
+ dlgMode='info';dlgPostId=null;
+ $('dlg').classList.add('full');
+ $('dlgBody').replaceChildren(el('h2','신고 내역'),...(rows.length?rows.map(r=>{
+  const d=el('div');d.className='cm';
+  d.append(el('p',`[${r.type}] ${r.title}\n작성자: ${r.author} / 신고자: ${r.reporter}\n신고: ${new Date(r.at).toLocaleString('ko-KR')} / 숨김 해제: ${new Date(r.until).toLocaleString('ko-KR')}\n\n${r.content}`));
+  if(r.image){const i=el('img');i.src=r.image;i.alt='';d.append(i)}
+  return d;
+ }):[el('p','신고 내역이 없습니다.')]));
+ if(!$('dlg').open)$('dlg').showModal();
+};
+
+let refreshRunning=false,refreshAgain=false;
+async function refreshAll(){
+ if(!sb)return;
+ if(refreshRunning){refreshAgain=true;return}
+ refreshRunning=true;
+ try{
+  const[pR,cR,lR,nR,hR]=await Promise.all([
+   sb.from('dc_posts').select('id,author_id,author_name,title,category,date,blocks,created_at_ms').order('created_at_ms',{ascending:false}).limit(1000),
+   sb.from('dc_comments').select('id,post_id,author_id,author_name,text,created_at_ms').order('created_at_ms',{ascending:true}).limit(5000),
+   sb.from('dc_likes').select('post_id,user_id').limit(10000),
+   sb.from('dc_profiles').select('user_id,nick').limit(10000),
+   sb.from('dc_hidden').select('item_id,until').limit(10000)
+  ]);
+  if(!pR.error&&pR.data)remotePosts=pR.data.map(r=>({id:r.id,uid:r.author_id,author:r.author_name,title:r.title,category:r.category,date:r.date,blocks:Array.isArray(r.blocks)?r.blocks:[],createdAt:Number(r.created_at_ms)||0}));
+  if(!cR.error&&cR.data){const m={};cR.data.forEach(r=>{(m[r.post_id]||(m[r.post_id]=[])).push({id:r.id,uid:r.author_id,name:r.author_name,text:r.text})});comments=m}
+  if(!lR.error&&lR.data){const m={};lR.data.forEach(r=>{(m[r.post_id]||(m[r.post_id]=[])).push(r.user_id)});recs=m}
+  if(!nR.error&&nR.data){const m={};nR.data.forEach(r=>{if(r.nick)m[r.user_id]=r.nick});nicks=m}
+  if(!hR.error&&hR.data){const now=Date.now(),m={};hR.data.forEach(r=>{if(Number(r.until)>now)m[r.item_id]=Number(r.until)});hidden=m}
+  renderCats();render();showUser();
+  if($('dlg').open&&dlgMode==='post'&&dlgPostId){const g=remotePosts.find(x=>x.id===dlgPostId);if(g)renderPost(g,true)}
+ }catch(e){console.warn('refresh failed',e)}
+ finally{refreshRunning=false;if(refreshAgain){refreshAgain=false;setTimeout(refreshAll,200)}}
+}
+
+function startRealtime(){
+ if(!sb)return;
+ let timer=null;const schedule=()=>{if(timer)clearTimeout(timer);timer=setTimeout(refreshAll,180)};
+ const ch=sb.channel('dc-gallery-live');
+ for(const t of['dc_posts','dc_comments','dc_likes','dc_profiles','dc_hidden'])ch.on('postgres_changes',{event:'*',schema:'public',table:t},schedule);
+ ch.subscribe(status=>{if(status==='SUBSCRIBED')refreshAll()});
+ setInterval(()=>{if(!document.hidden)refreshAll()},15000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAll()});
+ window.addEventListener('online',refreshAll);
+}
+
+let migrated=false;
+async function migrateLocalDrafts(){
+ if(migrated||!user)return;
+ const drafts=load('dcGalleryCustom',[]);
+ if(!Array.isArray(drafts)||!drafts.length)return;
+ migrated=true;
+ const remaining=[...drafts];
+ for(const p of drafts){
+  try{
+   if(!p||!Array.isArray(p.blocks)||!p.blocks.length)continue;
+   const blocks=[];
+   for(const b of p.blocks)blocks.push(b.type==='image'&&String(b.value).startsWith('data:')?{type:'image',value:await uploadImageData(b.value)}:b);
+   const res=await rpc('dc_create_post',{p_token:getToken(),p_title:String(p.title||'제목 없음').slice(0,80),p_category:String(p.category||'').slice(0,20),p_blocks:blocks});
+   if(res&&res.ok)remaining.splice(remaining.indexOf(p),1);
+  }catch(e){console.warn('old post migration skipped',e)}
+ }
+ save('dcGalleryCustom',remaining);
+ if(remaining.length!==drafts.length){await refreshAll();renderCats();render()}
+}
+
 $('homeQ').oninput=render;$('menuQ').oninput=()=>{page=1;renderTable()};
-addText();renderCats();render();route();
-if(firebaseConfig.apiKey){const u='https://www.gstatic.com/firebasejs/10.12.2/firebase-';
- const [a,b,c,d]=await Promise.all(['app','auth','firestore','storage'].map(n=>import(u+n+'.js')));const app=a.initializeApp(firebaseConfig);
- fb={...b,...c,auth:b.getAuth(app),db:c.getFirestore(app),storage:d.getStorage(app),storageRef:d.ref,uploadString:d.uploadString,getDownloadURL:d.getDownloadURL};
- stopPosts=c.onSnapshot(c.query(c.collection(fb.db,'posts'),c.orderBy('createdAt','desc')),snap=>{posts=snap.docs.map(doc=>({...doc.data(),firestoreId:doc.id}));postsReady=true;renderCats();render()},err=>{console.error('게시글 실시간 동기화 실패',err);notice('게시글을 불러오지 못했습니다: '+err.code)});
- fb.onSnapshot(fb.collection(fb.db,'hidden'),q=>{hidden=Object.fromEntries(q.docs.map(d=>[d.id,d.data().until]));render()},e=>console.warn('숨김 목록 오류',e.code));
- b.onAuthStateChanged(fb.auth,x=>{user=x;showUser();$('repBtn').hidden=!x||x.email!==ADMIN_EMAIL;render();watchRooms();if(x)publishNick();
-  if(x){const n=pending;pending=null;if($('dlg').open)$('dlg').close();if(n)go(n);else record(location.hash.slice(1)||'home');if(!myNick())askNick()}else{lastLog='';$('nickDlg').close();go('home')}})}
+
+
+async function init(){
+ addText();renderCats();render();route();showUser();
+ startRealtime();
+ refreshAll();
+ if(getToken()){
+  const res=await rpc('dc_session_info',{p_token:getToken()});
+  if(res&&res.ok){
+   user={uid:res.userId,username:res.username,label:res.label||res.username||'사용자'};
+   if(res.nick)nicks[user.uid]=res.nick;
+   showUser();
+   await refreshAll();
+   watchRooms();
+   booting=false;
+   const n=pending;pending=null;
+   if(n)go(n);else route();
+   migrateLocalDrafts();
+   if(!myNick())askNick();
+   return;
+  }
+  setToken('');
+ }
+ booting=false;
+ if(pending&&!$('loginDlg').open)login();
+}
+
+init().catch(e=>{booting=false;console.error(e)});
+
+window.__dcTest={get user(){return user},get nicks(){return nicks},get posts(){return remotePosts},rpc};
 </script></body></html>

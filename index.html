@@ -51,8 +51,15 @@ document.addEventListener('keydown',e=>{
 <form id="form"><input class="field" id="title" placeholder="제목" required maxlength="80"><input class="field" id="category" list="catList" maxlength="20" placeholder="분류 (직접 입력, 비워도 됩니다)"><datalist id="catList"></datalist><div id="blocks"></div>
 <div class="tools"><button type="button" id="addText">글 추가</button><label>그림 파일 추가<input type="file" id="files" accept="image/*" multiple hidden></label><button type="button" id="addDraw">직접 그리기</button><small>복사한 그림은 Ctrl+V로 붙여넣기</small></div><button class="pill">게시하기</button></form></main>
 <main id="room" class="wrap page" hidden><h2>Conversation Room</h2>
-<h3>설정</h3><input class="field" id="friends" placeholder="친구 닉네임 (여러 명은 쉼표로 구분, 최대 3명)"><button class="pill" id="makeRoom">화상 회의 만들기</button>
-<h3>내 회의</h3><ul id="rooms"></ul><p id="callState"></p><div class="tools" id="callTools" hidden><button id="micBtn">마이크 끄기</button><button id="camBtn">카메라 끄기</button><button id="leaveBtn">나가기</button></div><div class="videos" id="videos"></div></main>
+<h3>??</h3>
+<p style="font-size:13px;opacity:.85;margin:0 0 10px;line-height:1.6">?? ?? ??? ?? ???? ?? ?? ???? ??? ? ???. (???? ????? ????? ??? ? ???)</p>
+<div class="tools" style="margin:0 0 14px">
+  <input class="field" id="roomInviteLink" readonly placeholder="??? ???? ???? ?? ??? ???" style="margin:0;flex:1;min-width:220px">
+  <button type="button" id="copyRoomLink">?? ?? ??</button>
+  <a class="act" id="openRoomLink" href="#" target="_blank" rel="noopener" style="margin:0;padding:10px 16px;display:inline-flex;align-items:center">? ??? ??</a>
+</div>
+<h3>??</h3><input class="field" id="friends" placeholder="?? ??? (?? ?? ??? ??, ?? 3?)"><button class="pill" id="makeRoom">?? ?? ???</button>
+<h3>? ??</h3><ul id="rooms"></ul><p id="callState"></p><div class="tools" id="callTools" hidden><button id="micBtn">??? ??</button><button id="camBtn">??? ??</button><button id="leaveBtn">???</button></div><div class="videos" id="videos"></div></main>
 <dialog id="dlg"><div id="dlgBody"></div><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="nickDlg"><form id="nickForm"><h2>닉네임 정하기</h2><p>글과 댓글에 표시되는 이름입니다.</p><input class="field" id="nickInput" required maxlength="12" placeholder="닉네임 (12자 이내)"><p id="nickMsg" style="color:#ffb4b4;font-size:13px;min-height:1em;margin:0 0 10px"></p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="pill">저장</button><button type="button" class="act" id="nickCancel" style="margin:0">취소</button></div></form></dialog>
 <dialog id="loginDlg">
@@ -271,6 +278,7 @@ function notice(m){dlgMode='info';dlgPostId=null;$('dlg').classList.remove('full
 
 function route(){
  let v=location.hash.slice(1);if(!['galleries','new','room'].includes(v))v='home';
+ const rp=new URLSearchParams(location.search).get('room'); if(rp) wantRoomId=rp;
  if(v!=='home'&&!user){
   if(booting&&getToken()){pending=v;history.replaceState(null,'','#home');v='home'}
   else{pending=v;history.replaceState(null,'','#home');v='home';login()}
@@ -335,7 +343,8 @@ async function applyLogin(out){
  await refreshAll();
  watchRooms();renderCats();render();
  const n=pending;pending=null;
- if(n)go(n);else record(location.hash.slice(1)||'home');
+ const rp=new URLSearchParams(location.search).get('room'); if(rp) wantRoomId=rp;
+ if(n)go(n);else if(wantRoomId)go('room'); else record(location.hash.slice(1)||'home');
  migrateLocalDrafts();
  if(!myNick())askNick();
 }
@@ -367,7 +376,34 @@ const TURN_DOMAIN='';
 const TURN_API_KEY='';
 async function getIceServers(){const base=[{urls:'stun:stun.l.google.com:19302'}];if(!TURN_DOMAIN||!TURN_API_KEY)return base;
  try{const r=await fetch(`https://${TURN_DOMAIN}/api/v1/turn/credentials?apiKey=${TURN_API_KEY}`);if(!r.ok)throw new Error(r.status);return await r.json()}catch(e){console.warn('TURN 정보를 가져오지 못함',e);return base}}
-let call=null,roomTimer=null,joining=false;
+let call=null,roomTimer=null,joining=false,wantRoomId=new URLSearchParams(location.search).get('room')||'';
+
+function roomInviteUrl(id){
+ const u=new URL(location.href);
+ if(id) u.searchParams.set('room', id); else u.searchParams.delete('room');
+ u.hash='#room';
+ return u.toString();
+}
+function showRoomInvite(id){
+ const link=id?roomInviteUrl(id):'';
+ const input=$('roomInviteLink'); if(input) input.value=link || '';
+ const a=$('openRoomLink');
+ if(a){
+  a.href=link||'#room';
+  a.onclick=(e)=>{
+   if(!link){ e.preventDefault(); notice('?? ??? ???? ??? ???.'); return; }
+   // allow default anchor open (_blank). keep href in sync for right-click/copy.
+  };
+ }
+ const c=$('copyRoomLink');
+ if(c){
+  c.onclick=async()=>{
+   if(!link) return notice('?? ??? ???? ??? ???.');
+   try{ await navigator.clipboard.writeText(link); notice('?? ??? ?????. ?? ??? ???? ?????.'); }
+   catch(e){ if(input){ input.focus(); input.select(); document.execCommand('copy'); notice('?? ??? ?????. ???? ??? ?? ??? ???.'); } }
+  };
+ }
+}
 
 function leaveRoomsWatch(){if(roomTimer)clearInterval(roomTimer);roomTimer=null;$('rooms').replaceChildren()}
 async function loadRooms(){
@@ -375,11 +411,18 @@ async function loadRooms(){
  const res=await rpc('dc_my_rooms',{p_token:getToken()});
  if(!user||!res||!res.ok)return;
  $('rooms').replaceChildren(...res.rows.map(r=>{
-  const li=el('li'),b=el('button',r.names.join(', ')+' · '+new Date(r.at).toLocaleString('ko-KR')+' · 참여');
+  const li=el('li'),b=el('button',r.names.join(', ')+' ? '+new Date(r.at).toLocaleString('ko-KR')+' ? ??');
   b.onclick=()=>join(r);
-  const j=el('a','Jitsi로 참여 (새 창)');j.href='https://meet.jit.si/dcgallery-'+r.id;j.target='_blank';j.rel='noopener';j.onclick=leave;j.style.color='var(--blue)';
-  li.append(b,' ',j);return li;
+  const j=el('a','Jitsi? ?? (??)');j.href='https://meet.jit.si/dcgallery-'+r.id;j.target='_blank';j.rel='noopener';j.onclick=leave;j.style.color='var(--blue)';
+  const copy=el('button','?? ??');copy.type='button';copy.style.margin='0';
+  copy.onclick=(e)=>{e.preventDefault();e.stopPropagation();showRoomInvite(r.id);const u=roomInviteUrl(r.id);navigator.clipboard?.writeText(u).then(()=>notice('?? ??? ?????.')).catch(()=>{showRoomInvite(r.id);$('roomInviteLink')?.select();notice('? ?? ??? ??? ???.');});};
+  li.append(b,' ',j,' ',copy);return li;
  }));
+ if(wantRoomId && !call && !joining){
+  const r=(res.rows||[]).find(x=>x.id===wantRoomId);
+  if(r){ wantRoomId=''; join(r); }
+  else { $('callState').textContent='??? ??? ?? ?... ???? ????? ?????? ??? ???.'; }
+ }
 }
 function watchRooms(){
  leaveRoomsWatch();
@@ -389,11 +432,12 @@ function watchRooms(){
 $('makeRoom').onclick=async()=>{
  if(!user)return login();if(!myNick())return askNick();
  const names=[...new Set($('friends').value.split(',').map(x=>x.trim()).filter(Boolean))];
- if(!names.length||names.length>3)return notice('친구 닉네임을 1명에서 3명까지 입력해 주세요.');
+ if(!names.length||names.length>3)return notice('?? ???? 1??? 3??? ??? ???.');
  const res=await rpc('dc_make_room',{p_token:getToken(),p_names:names});
- if(!res||!res.ok)return notice((res&&res.message)||'회의를 만들지 못했습니다.');
- $('friends').value='';loadRooms();join(res.room);
+ if(!res||!res.ok)return notice((res&&res.message)||'??? ??? ?????.');
+ $('friends').value='';loadRooms();showRoomInvite(res.room.id);join(res.room);
 };
+
 function video(id,label,stream){let f=$('v-'+id);if(!f){f=el('figure');f.id='v-'+id;const v=el('video');v.autoplay=v.playsInline=true;v.muted=id===user?.uid;f.append(v,el('figcaption',label));$('videos').append(f)}f.firstChild.srcObject=stream}
 const send=(c,to,type,data)=>rpc('dc_send_signal',{p_token:getToken(),p_room_id:c.room.id,p_to:to,p_type:type,p_data:JSON.stringify(data||null)});
 function drop(c,id){c.peers[id]?.close();delete c.peers[id];$('v-'+id)?.remove()}
@@ -410,6 +454,8 @@ async function handle(c,m){if(call!==c)return;let d;try{d=JSON.parse(m.data)}cat
  else if(m.type==='bye')drop(c,id)}
 async function join(room){if(joining||!user)return;joining=true;leave();try{
  const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});
+ showRoomInvite(room.id);
+ try{const u=new URL(location.href);u.searchParams.set('room',room.id);u.hash='#room';history.replaceState(null,'',u.toString());}catch(e){}
  if($('room').hidden||!user){stream.getTracks().forEach(t=>t.stop());return}
  const servers=await getIceServers(),c=call={room,stream,servers,peers:{},ice:{}};
  await rpc('dc_poll_signals',{p_token:getToken(),p_room_id:room.id});
@@ -537,6 +583,8 @@ async function init(){
   setToken('');
  }
  booting=false;
+ const rp=new URLSearchParams(location.search).get('room');
+ if(rp){ wantRoomId=rp; if(!location.hash||location.hash==='#home'||location.hash==='#') location.hash='#room'; }
  if(pending&&!$('loginDlg').open)login();
 }
 

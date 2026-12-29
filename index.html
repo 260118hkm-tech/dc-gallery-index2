@@ -482,57 +482,176 @@ function watchRooms(){
 $('makeRoom').onclick=async()=>{
  if(!user)return login();if(!myNick())return askNick();
  const names=[...new Set($('friends').value.split(',').map(x=>x.trim()).filter(Boolean))];
- if(!names.length||names.length>3)return notice('친구 닉네임을 1명에서 3명까지 입력해 주세요.');
+ if(names.length>10)return notice('친구 닉네임은 최대 10명까지 입력해 주세요.');
  const res=await rpc('dc_make_room',{p_token:getToken(),p_names:names});
  if(!res||!res.ok)return notice((res&&res.message)||'회의를 만들지 못했습니다.');
- $('friends').value='';loadRooms();showRoomInvite(res.room.id);const u=roomInviteUrl(res.room.id);navigator.clipboard?.writeText(u).then(()=>notice('회의를 만들었고 초대 링크를 복사했어요.')).catch(()=>notice('회의를 만들었어요. 초대 링크를 복사해 공유해 주세요.'));join(res.room);
+ $('friends').value='';loadRooms();showRoomInvite(res.room.id);
+ const u=roomInviteUrl(res.room.id);
+ navigator.clipboard?.writeText(u).then(()=>notice('회의를 만들었고 초대 링크를 복사했어요.')).catch(()=>notice('회의를 만들었어요. 초대 링크를 복사해 공유해 주세요.'));
+ join(res.room);
 };
-function video(id,label,stream){let f=$('v-'+id);if(!f){f=el('figure');f.id='v-'+id;const v=el('video');v.autoplay=v.playsInline=true;v.muted=id===user?.uid;f.append(v,el('figcaption',label));$('videos').append(f)}const v=f.firstChild; if(v.srcObject!==stream) v.srcObject=stream;}
+function video(id,label,stream){
+ let f=$('v-'+id);
+ if(!f){f=el('figure');f.id='v-'+id;const v=el('video');v.autoplay=true;v.playsInline=true;v.muted=id===user?.uid;f.append(v,el('figcaption',label));$('videos').append(f)}
+ const v=f.firstChild;
+ if(v.srcObject!==stream) v.srcObject=stream;
+ v.play?.().catch(()=>{});
+}
 const send=(c,to,type,data)=>rpc('dc_send_signal',{p_token:getToken(),p_room_id:c.room.id,p_to:to,p_type:type,p_data:JSON.stringify(data||null)});
-function drop(c,id){c.peers[id]?.close();delete c.peers[id];$('v-'+id)?.remove()}
-function peer(c,id){drop(c,id);const pc=c.peers[id]=new RTCPeerConnection({iceServers:c.servers});
+function drop(c,id){try{c.peers[id]?.close();}catch{} delete c.peers[id];$('v-'+id)?.remove()}
+function getSender(pc, kind){
+ const trans = pc.getTransceivers ? pc.getTransceivers() : [];
+ for(const t of trans){
+  if(t.receiver?.track?.kind===kind) return t.sender;
+  if(t.sender?.track?.kind===kind) return t.sender;
+ }
+ return pc.getSenders().find(s=>s.track && s.track.kind===kind) || null;
+}
+function peer(c,id){
+ drop(c,id);
+ const pc=c.peers[id]=new RTCPeerConnection({iceServers:c.servers});
+ // add existing tracks
  c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
- if(screenTrack){ const sender=pc.getSenders().find(s=>s.track&&s.track.kind==='video'); if(sender) sender.replaceTrack(screenTrack).catch(()=>{}); }
- pc.onicecandidate=e=>e.candidate&&send(c,id,'ice',e.candidate);
- pc.ontrack=e=>video(id,c.room.names[c.room.members.indexOf(id)]||'참가자',e.streams[0]);
- pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')$('callState').textContent='연결에 실패했습니다. 같은 네트워크가 아니면 TURN 서버가 없어 실패할 수 있어요.'; if(pc.connectionState==='connected')$('callState').textContent='상대방과 연결되었습니다.';};
- return pc}
-async function flush(c,id){const pc=c.peers[id];if(!pc?.remoteDescription)return;for(const x of(c.ice[id]||[]).splice(0))await pc.addIceCandidate(x).catch(()=>{})}
-async function handle(c,m){if(call!==c)return;let d;try{d=JSON.parse(m.data)}catch{return}const id=m.from;let pc=c.peers[id];
- if(m.type==='join'){c.ice[id]=[];pc=peer(c,id);await pc.setLocalDescription(await pc.createOffer());send(c,id,'offer',pc.localDescription)}
- else if(m.type==='offer'){if(pc?.signalingState==='have-local-offer'&&user.uid<id)return;pc=peer(c,id);await pc.setRemoteDescription(d);await pc.setLocalDescription(await pc.createAnswer());send(c,id,'answer',pc.localDescription);await flush(c,id)}
- else if(m.type==='answer'&&pc?.signalingState==='have-local-offer'){await pc.setRemoteDescription(d);await flush(c,id)}
- else if(m.type==='ice'){(c.ice[id]||=[]).push(d);await flush(c,id)}
- else if(m.type==='bye')drop(c,id)}
-async function join(room){if(joining||!user)return;joining=true;leave();try{
- $('callState').textContent='카메라/마이크 권한을 확인하는 중...';
- const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});
- showRoomInvite(room.id);
- try{const u=new URL(location.href);u.searchParams.set('room',room.id);u.hash='#room';history.replaceState(null,'',u.toString());}catch(e){}
- if($('room').hidden||!user){stream.getTracks().forEach(t=>t.stop());return}
- const servers=await getIceServers(),c=call={room,stream,servers,peers:{},ice:{}};
- await rpc('dc_poll_signals',{p_token:getToken(),p_room_id:room.id});
- let busy=false;
- const timer=setInterval(async()=>{
-  if(busy||call!==c)return;busy=true;
-  try{const res=await rpc('dc_poll_signals',{p_token:getToken(),p_room_id:room.id});if(res&&res.ok&&call===c)for(const m of res.rows)await handle(c,m).catch(e=>console.warn(e))}catch{}
-  finally{busy=false}
- },1000);
- c.stop=()=>clearInterval(timer);
- video(user.uid,myNick()+' (나)',stream);$('callTools').hidden=false;$('micBtn').textContent='마이크 끄기';$('camBtn').textContent='카메라 끄기';const sb=$('shareBtn'); if(sb) sb.textContent='화면 공유';
- clearChat(); addChat('시스템:', '회의에 참여했습니다. 초대 링크를 공유하면 같은 방에 들어올 수 있어요.');
- $('callState').textContent='회의에 참여했습니다. 초대 링크를 다른 기기에 보내고, 상대방도 이 방에 참여하면 연결됩니다.';
- room.members.filter(id=>id!==user.uid).forEach(id=>send(c,id,'join'));
- }catch(e){leave();notice('카메라/마이크 또는 연결 오류: '+(e.code||e.name||e.message||e));$('callState').textContent='참여에 실패했어요. 카메라/마이크 권한(HTTPS)과 로그인 상태를 확인해 주세요.';}finally{joining=false}}
+ // make sure we have video transceiver even if no camera track (for screen share/recv)
+ if(pc.getTransceivers){
+  const hasVideo = pc.getTransceivers().some(t=>t.receiver?.track?.kind==='video' || t.sender?.track?.kind==='video');
+  if(!hasVideo) try{pc.addTransceiver('video',{direction:'sendrecv'});}catch{}
+  const hasAudio = pc.getTransceivers().some(t=>t.receiver?.track?.kind==='audio' || t.sender?.track?.kind==='audio');
+  if(!hasAudio) try{pc.addTransceiver('audio',{direction:'sendrecv'});}catch{}
+ }
+ if(screenTrack){
+  const sender=getSender(pc,'video');
+  if(sender) sender.replaceTrack(screenTrack).catch(()=>{});
+  else { try{pc.addTrack(screenTrack,c.stream);}catch{} }
+ }
+ pc.onicecandidate=e=>{ if(e.candidate) send(c,id,'ice',e.candidate); };
+ pc.ontrack=e=>{
+  const stream=e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
+  video(id, c.room.names[c.room.members.indexOf(id)]||'참가자', stream);
+ };
+ pc.onconnectionstatechange=()=>{
+  if(pc.connectionState==='failed') $('callState').textContent='연결에 실패했습니다. 같은 네트워크가 아니면 TURN 서버가 없어 실패할 수 있어요.';
+  if(pc.connectionState==='connected') $('callState').textContent='상대방과 연결되었습니다.';
+ };
+ return pc;
+}
+async function flush(c,id){const pc=c.peers[id];if(!pc||!pc.remoteDescription)return;for(const x of(c.ice[id]||[]).splice(0)){ try{await pc.addIceCandidate(x);}catch{} }}
+async function handle(c,m){
+ if(call!==c) return;
+ let d; try{d=JSON.parse(m.data)}catch{d=null}
+ const id=m.from; let pc=c.peers[id];
+ if(m.type==='join'){
+  c.ice[id]=[];
+  if(!c.room.members.includes(id)) c.room.members=[...c.room.members,id];
+  pc=peer(c,id);
+  const offer=await pc.createOffer({offerToReceiveAudio:true,offerToReceiveVideo:true});
+  await pc.setLocalDescription(offer);
+  await send(c,id,'offer',pc.localDescription);
+ }
+ else if(m.type==='offer'){
+  const polite = user.uid > id; // deterministic glare handling
+  const glare = pc && pc.signalingState!=='stable';
+  if(glare && !polite) return;
+  if(glare){ try{await pc.setLocalDescription({type:'rollback'});}catch{} }
+  if(!pc) pc=peer(c,id);
+  await pc.setRemoteDescription(d);
+  const answer=await pc.createAnswer();
+  await pc.setLocalDescription(answer);
+  await send(c,id,'answer',pc.localDescription);
+  await flush(c,id);
+ }
+ else if(m.type==='answer'){
+  if(pc && pc.signalingState==='have-local-offer'){ await pc.setRemoteDescription(d); await flush(c,id); }
+ }
+ else if(m.type==='ice'){
+  if(!pc){ (c.ice[id]||(c.ice[id]=[])).push(d); return; }
+  if(pc.remoteDescription){ try{await pc.addIceCandidate(d);}catch{} }
+  else { (c.ice[id]||(c.ice[id]=[])).push(d); }
+ }
+ else if(m.type==='chat'){
+  if(d && d.text) addChat((d.name||'참가자')+':', String(d.text));
+ }
+ else if(m.type==='bye') drop(c,id);
+}
+async function getMedia(){
+ let stream=null, err=null;
+ try{ stream = await navigator.mediaDevices.getUserMedia({video:true,audio:true}); }
+ catch(e1){
+  err=e1;
+  try{ stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false}); notice('카메라를 찾지 못해 마이크만으로 참여합니다.'); }
+  catch(e2){
+   try{ stream = await navigator.mediaDevices.getUserMedia({video:true,audio:false}); notice('마이크를 찾지 못해 카메라만으로 참여합니다.'); }
+   catch(e3){ throw err||e3; }
+  }
+ }
+ return stream;
+}
+async function renegotiate(c){
+ if(!c||call!==c) return;
+ for(const id of (c.room.members||[])){
+  if(!user || id===user.uid) continue;
+  const pc=c.peers[id]; if(!pc) continue;
+  try{
+   if(pc.signalingState!=='stable') continue;
+   const offer=await pc.createOffer();
+   await pc.setLocalDescription(offer);
+   await send(c,id,'offer',pc.localDescription);
+  }catch(e){ console.warn('renegotiate failed',e); }
+ }
+}
+async function join(room){
+ if(joining||!user) return;
+ joining=true; leave();
+ try{
+  $('callState').textContent='카메라/마이크 권한을 확인하는 중...';
+  const stream=await getMedia();
+  showRoomInvite(room.id);
+  try{const u=new URL(location.href);u.searchParams.set('room',room.id);u.hash='#room';history.replaceState(null,'',u.toString());}catch(e){}
+  if($('room').hidden||!user){stream.getTracks().forEach(t=>t.stop());return}
+  const servers=await getIceServers();
+  const c=call={room,stream,servers,peers:{},ice:{}};
+  await rpc('dc_poll_signals',{p_token:getToken(),p_room_id:room.id}).catch(()=>{});
+  let busy=false;
+  const timer=setInterval(async()=>{
+   if(busy||call!==c) return; busy=true;
+   try{
+    const res=await rpc('dc_poll_signals',{p_token:getToken(),p_room_id:room.id});
+    if(res&&res.ok&&call===c) for(const m of (res.rows||[])) await handle(c,m).catch(e=>console.warn(e));
+   }catch{}
+   finally{busy=false}
+  },1000);
+  c.stop=()=>clearInterval(timer);
+  video(user.uid,myNick()+' (나)',stream);
+  $('callTools').hidden=false;
+  $('micBtn').textContent = (stream.getAudioTracks().some(t=>t.enabled)) ? '마이크 끄기' : (stream.getAudioTracks().length?'마이크 켜기':'마이크 없음');
+  $('camBtn').textContent = (stream.getVideoTracks().some(t=>t.enabled)) ? '카메라 끄기' : (stream.getVideoTracks().length?'카메라 켜기':'카메라 없음');
+  const sb=$('shareBtn'); if(sb) sb.textContent='화면 공유';
+  clearChat(); addChat('시스템:', '회의에 참여했습니다. 초대 링크를 공유하면 같은 방에 들어올 수 있어요.');
+  $('callState').textContent='회의에 참여했습니다. 초대 링크를 다른 기기에 보내고, 상대방도 이 방에 참여하면 연결됩니다.';
+  (room.members||[]).filter(id=>id!==user.uid).forEach(id=>send(c,id,'join'));
+// refresh room members/names so late joiners receive chat
+setTimeout(async()=>{ try{ const r=await rpc('dc_my_rooms',{p_token:getToken()}); const fresh=r&&r.ok&&(r.rows||[]).find(x=>x.id===room.id); if(fresh&&call===c){ c.room.members=fresh.members||c.room.members; c.room.names=fresh.names||c.room.names; } }catch{} },1500);
+setInterval(async()=>{ if(call!==c) return; try{ const r=await rpc('dc_my_rooms',{p_token:getToken()}); const fresh=r&&r.ok&&(r.rows||[]).find(x=>x.id===room.id); if(fresh&&call===c){ c.room.members=fresh.members||c.room.members; c.room.names=fresh.names||c.room.names; } }catch{} },8000);
+ }catch(e){
+  leave();
+  const name = e && e.name || '';
+  let msg = (e && (e.message||e.code||name)) ? String(e.message||e.code||name) : String(e);
+  if(name==='NotAllowedError') msg='카메라/마이크 권한이 거부되었습니다. 브라우저 권한을 허용해 주세요.';
+  else if(name==='NotFoundError') msg='카메라 또는 마이크 장치를 찾지 못했습니다.';
+  else if(name==='NotReadableError') msg='카메라/마이크 장치를 사용할 수 없습니다. 다른 앱에서 사용 중인지 확인해 주세요.';
+  notice('참여 실패: '+msg);
+  $('callState').textContent='참여에 실패했어요. 카메라/마이크 권한(HTTPS)과 로그인 상태를 확인해 주세요.';
+ }finally{joining=false}
+}
 function stopShare(){
  if(!screenTrack) { const b=$('shareBtn'); if(b) b.textContent='화면 공유'; return; }
  try{screenTrack.stop();}catch(e){}
  screenTrack=null;
- const cam = call && call.stream && call.stream.getVideoTracks()[0];
+ const cam = call && call.stream && call.stream.getVideoTracks()[0] || null;
  if(call){
   for(const pc of Object.values(call.peers||{})){
-   const sender = pc.getSenders().find(s=>s.track && s.track.kind==='video');
-   if(sender && cam) sender.replaceTrack(cam).catch(()=>{});
+   const sender = getSender(pc,'video');
+   if(sender){ try{ sender.replaceTrack(cam); }catch(e){} }
   }
   const local = user && $('v-'+user.uid);
   if(local && call.stream) local.firstChild.srcObject = call.stream;
@@ -546,25 +665,62 @@ async function toggleShare(){
  if(!navigator.mediaDevices?.getDisplayMedia) return notice('이 브라우저에서는 화면 공유를 지원하지 않아요.');
  try{
   const ds = await navigator.mediaDevices.getDisplayMedia({video:true, audio:false});
-  screenTrack = ds.getVideoTracks()[0];
+  const track = ds.getVideoTracks()[0];
+  if(!track) throw new Error('화면 트랙을 가져오지 못했습니다.');
+  screenTrack = track;
   screenTrack.onended = ()=>{ stopShare(); };
   for(const pc of Object.values(call.peers||{})){
-   const sender = pc.getSenders().find(s=>s.track && s.track.kind==='video');
+   const sender = getSender(pc,'video');
    if(sender) await sender.replaceTrack(screenTrack);
+   else pc.addTrack(screenTrack, call.stream);
   }
   const local = user && $('v-'+user.uid);
   if(local){
    const mixed = new MediaStream([screenTrack, ...(call.stream.getAudioTracks()||[])]);
    local.firstChild.srcObject = mixed;
+   local.firstChild.play?.().catch(()=>{});
   }
   $('shareBtn').textContent='공유 중지';
   $('callState').textContent='화면 공유 중입니다.';
- }catch(e){ notice('화면 공유를 시작하지 못했어요.'); }
+  // if we added tracks where no video sender existed, renegotiate
+  await renegotiate(call);
+ }catch(e){
+  const msg=(e&&e.name==='NotAllowedError') ? '화면 공유 권한이 거부되었습니다.' : ('화면 공유를 시작하지 못했어요. '+(e&&e.message||''));
+  notice(msg);
+ }
 }
-function leave(){const c=call; if(screenTrack){ try{screenTrack.stop();}catch(e){} screenTrack=null; } if(!c){ clearChat(); return; }call=null;c.stop?.();for(const id of c.room.members)if(user&&id!==user.uid)send(c,id,'bye');Object.values(c.peers).forEach(p=>p.close());c.stream.getTracks().forEach(t=>t.stop());$('videos').replaceChildren();$('callTools').hidden=true;$('callState').textContent=''; const sb=$('shareBtn'); if(sb) sb.textContent='화면 공유'; addChat('시스템:', '회의에서 나갔습니다.');}
-function toggle(kind,btn,name){if(!call)return;const tracks = call.stream.getTracks().filter(t=>t.kind===kind); tracks.forEach(t=>{t.enabled=!t.enabled;$(btn).textContent=name+(t.enabled?" 끄기":' 켜기')});}
+function leave(){
+ const c=call;
+ if(screenTrack){ try{screenTrack.stop();}catch(e){} screenTrack=null; }
+ if(!c){ clearChat(); return; }
+ call=null;
+ try{c.stop?.();}catch{}
+ for(const id of (c.room.members||[])) if(user&&id!==user.uid) send(c,id,'bye').catch(()=>{});
+ Object.values(c.peers||{}).forEach(p=>{ try{p.close();}catch{} });
+ try{(c.stream?.getTracks()||[]).forEach(t=>t.stop());}catch{}
+ $('videos').replaceChildren();
+ $('callTools').hidden=true;
+ $('callState').textContent='';
+ const sb=$('shareBtn'); if(sb) sb.textContent='화면 공유';
+ addChat('시스템:', '회의에서 나갔습니다.');
+}
+function toggle(kind,btn,name){
+ if(!call) return;
+ const tracks = (call.stream.getTracks()||[]).filter(t=>t.kind===kind);
+ if(!tracks.length) return notice(name+' 장치를 찾지 못했습니다. (이 방 참여 시 해당 장치 권한/장치가 없었을 수 있어요)');
+ const enabled = tracks[0].enabled;
+ tracks.forEach(t=>{ t.enabled = !enabled; });
+ $(btn).textContent = name + (!enabled ? ' 끄기' : ' 켜기');
+}
 $('micBtn').onclick=()=>toggle('audio','micBtn','마이크');
-$('camBtn').onclick=()=>{ if(!call) return; const t=call.stream.getVideoTracks()[0]; if(!t) return; t.enabled=!t.enabled; $('camBtn').textContent='카메라'+(t.enabled?' 끄기':' 켜기'); };
+$('camBtn').onclick=()=>{
+ if(!call) return;
+ const tracks=(call.stream.getVideoTracks()||[]);
+ if(!tracks.length) return notice('카메라 장치를 찾지 못했습니다. (참여 시 카메라가 없었거나 권한이 없었을 수 있어요)');
+ const enabled = tracks[0].enabled;
+ tracks.forEach(t=>{ t.enabled = !enabled; });
+ $('camBtn').textContent='카메라'+(!enabled?' 끄기':' 켜기');
+};
 $('shareBtn').onclick=toggleShare;
 $('fullBtn').onclick=async()=>{
  const box=$('videos'); if(!box) return;
@@ -575,7 +731,8 @@ $('fullBtn').onclick=async()=>{
  }catch(e){ box.classList.toggle('is-fullscreen'); $('fullBtn').textContent = box.classList.contains('is-fullscreen')?'전체 화면 종료':'전체 화면'; }
 };
 document.addEventListener('fullscreenchange',()=>{
- const box=$('videos'); if(!box) return; const on=document.fullscreenElement===box;
+ const box=$('videos'); if(!box) return;
+ const on=document.fullscreenElement===box;
  box.classList.toggle('is-fullscreen', on);
  const b=$('fullBtn'); if(b) b.textContent = on?'전체 화면 종료':'전체 화면';
 });

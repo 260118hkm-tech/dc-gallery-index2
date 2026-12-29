@@ -58,16 +58,26 @@ document.addEventListener('keydown',e=>{
 <main id="new" class="wrap page" hidden><h2>새 갤러리</h2>
 <form id="form"><input class="field" id="title" placeholder="제목" required maxlength="80"><input class="field" id="category" list="catList" maxlength="20" placeholder="분류 (직접 입력, 비워도 됩니다)"><datalist id="catList"></datalist><div id="blocks"></div>
 <div class="tools"><button type="button" id="addText">글 추가</button><label>그림 파일 추가<input type="file" id="files" accept="image/*" multiple hidden></label><button type="button" id="addDraw">직접 그리기</button><small>복사한 그림은 Ctrl+V로 붙여넣기</small></div><button class="pill">게시하기</button></form></main>
-<main id="room" class="wrap page" hidden><h2>Conversation Room</h2>
-<h3>??</h3>
-<p style="font-size:13px;opacity:.85;margin:0 0 10px;line-height:1.6">?? ?? ??? ?? ???? ?? ?? ???? ??? ? ???. (???? ????? ????? ??? ? ???)</p>
+<main id="room" class="wrap page" hidden><h2>대화룸</h2>
+<h3>초대</h3>
+<p style="font-size:13px;opacity:.85;margin:0 0 10px;line-height:1.6">같은 초대 링크를 다른 기기에서 열면 같은 대화룸에 들어올 수 있어요. (초대받은 닉네임으로 로그인해야 참여할 수 있어요)</p>
 <div class="tools" style="margin:0 0 14px">
-  <input class="field" id="roomInviteLink" readonly placeholder="??? ???? ???? ?? ??? ???" style="margin:0;flex:1;min-width:220px">
-  <button type="button" id="copyRoomLink">?? ?? ??</button>
-  <a class="act" id="openRoomLink" href="#" target="_blank" rel="noopener" style="margin:0;padding:10px 16px;display:inline-flex;align-items:center">? ??? ??</a>
+  <input class="field" id="roomInviteLink" readonly placeholder="회의를 만들거나 참여하면 초대 링크가 생겨요" style="margin:0;flex:1;min-width:220px">
+  <button type="button" id="copyRoomLink">초대 링크 복사</button>
+  <a class="act" id="openRoomLink" href="#" target="_blank" rel="noopener" style="margin:0;padding:10px 16px;display:inline-flex;align-items:center">새 창으로 열기</a>
 </div>
-<h3>??</h3><input class="field" id="friends" placeholder="?? ??? (?? ?? ??? ??, ?? 3?)"><button class="pill" id="makeRoom">?? ?? ???</button>
-<h3>? ??</h3><ul id="rooms"></ul><p id="callState"></p><div class="tools" id="callTools" hidden><button id="micBtn">??? ??</button><button id="camBtn">??? ??</button><button id="leaveBtn">???</button></div><div class="videos" id="videos"></div></main>
+<h3>설정</h3><input class="field" id="friends" placeholder="친구 닉네임 (여러 명은 쉼표로 구분, 최대 3명)"><button class="pill" id="makeRoom">화상 회의 만들기</button>
+<h3>내 회의</h3><ul id="rooms"></ul><p id="callState"></p>
+<div class="tools" id="callTools" hidden>
+  <button id="micBtn">마이크 끄기</button>
+  <button id="camBtn">카메라 끄기</button>
+  <button id="shareBtn">화면 공유</button>
+  <button id="fullBtn">전체 화면</button>
+  <button id="leaveBtn">나가기</button>
+</div>
+<div class="videos" id="videos"></div>
+<p id="callHint" style="font-size:12px;opacity:.72;margin:10px 0 0;line-height:1.6">다른 기기에서 안 열리면: 같은 초대 링크로 접속하고, 초대받은 닉네임으로 로그인했는지 확인해 주세요. 카메라/마이크는 HTTPS에서만 동작합니다.</p>
+</main>
 <dialog id="dlg"><div id="dlgBody"></div><form method="dialog"><button>닫기</button></form></dialog>
 <dialog id="nickDlg"><form id="nickForm"><h2>닉네임 정하기</h2><p>글과 댓글에 표시되는 이름입니다.</p><input class="field" id="nickInput" required maxlength="12" placeholder="닉네임 (12자 이내)"><p id="nickMsg" style="color:#ffb4b4;font-size:13px;min-height:1em;margin:0 0 10px"></p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="pill">저장</button><button type="button" class="act" id="nickCancel" style="margin:0">취소</button></div></form></dialog>
 <dialog id="loginDlg">
@@ -399,14 +409,14 @@ function showRoomInvite(id){
  const a=$('openRoomLink');
  if(a){
   a.href=link||'#room';
-  a.onclick=(e)=>{ if(!link){ e.preventDefault(); notice('?? ??? ???? ??? ???.'); } };
+  a.onclick=(e)=>{ if(!link){ e.preventDefault(); notice('먼저 회의를 만들거나 참여해 주세요.'); } };
  }
  const c=$('copyRoomLink');
  if(c){
   c.onclick=async()=>{
-   if(!link) return notice('?? ??? ???? ??? ???.');
-   try{ await navigator.clipboard.writeText(link); notice('?? ??? ?????. ?? ??? ???? ?????.'); }
-   catch(e){ if(input){ input.focus(); input.select(); try{document.execCommand('copy');}catch(_){} notice('?? ??? ?????. ???? ??? ?? ??? ???.'); } }
+   if(!link) return notice('먼저 회의를 만들거나 참여해 주세요.');
+   try{ await navigator.clipboard.writeText(link); notice('초대 링크를 복사했어요. 다른 기기에 붙여넣어 접속하세요.'); }
+   catch(e){ if(input){ input.focus(); input.select(); try{document.execCommand('copy');}catch(_){} notice('초대 링크를 선택했어요. 복사되지 않으면 직접 복사해 주세요.'); } }
   };
  }
 }
@@ -417,17 +427,17 @@ async function loadRooms(){
  const res=await rpc('dc_my_rooms',{p_token:getToken()});
  if(!user||!res||!res.ok)return;
  $('rooms').replaceChildren(...res.rows.map(r=>{
-  const li=el('li'),b=el('button',r.names.join(', ')+' ? '+new Date(r.at).toLocaleString('ko-KR')+' ? ??');
+  const li=el('li'),b=el('button',r.names.join(', ')+' · '+new Date(r.at).toLocaleString('ko-KR')+' · 참여');
   b.onclick=()=>join(r);
-  const j=el('a','Jitsi? ?? (??)');j.href='https://meet.jit.si/dcgallery-'+r.id;j.target='_blank';j.rel='noopener';j.onclick=leave;j.style.color='var(--blue)';
-  const copy=el('button','?? ??');copy.type='button';copy.style.margin='0';
-  copy.onclick=(e)=>{e.preventDefault();e.stopPropagation();showRoomInvite(r.id);const u=roomInviteUrl(r.id);navigator.clipboard?.writeText(u).then(()=>notice('?? ??? ?????.')).catch(()=>{showRoomInvite(r.id);$('roomInviteLink')?.select();notice('? ?? ??? ??? ???.');});};
+  const j=el('a','Jitsi로 참여 (백업)');j.href='https://meet.jit.si/dcgallery-'+r.id;j.target='_blank';j.rel='noopener';j.onclick=leave;j.style.color='var(--blue)';
+  const copy=el('button','초대 링크');copy.type='button';copy.style.margin='0';
+  copy.onclick=(e)=>{e.preventDefault();e.stopPropagation();showRoomInvite(r.id);const u=roomInviteUrl(r.id);navigator.clipboard?.writeText(u).then(()=>notice('초대 링크를 복사했어요.')).catch(()=>{showRoomInvite(r.id);$('roomInviteLink')?.select();notice('위 초대 링크를 복사해 주세요.');});};
   li.append(b,' ',j,' ',copy);return li;
  }));
  if(wantRoomId && !call && !joining){
   const r=(res.rows||[]).find(x=>x.id===wantRoomId);
   if(r){ wantRoomId=''; join(r); }
-  else { $('callState').textContent='??? ??? ?? ?... ???? ????? ?????? ??? ???. (?? ?? ??/? ID ??)'; showRoomInvite(wantRoomId); }
+  else { $('callState').textContent='초대된 회의를 찾는 중... 초대받은 닉네임으로 로그인했는지 확인해 주세요. (같은 초대 링크/방 ID 필요)'; showRoomInvite(wantRoomId); }
  }
 }
 function watchRooms(){
@@ -438,9 +448,9 @@ function watchRooms(){
 $('makeRoom').onclick=async()=>{
  if(!user)return login();if(!myNick())return askNick();
  const names=[...new Set($('friends').value.split(',').map(x=>x.trim()).filter(Boolean))];
- if(!names.length||names.length>3)return notice('?? ???? 1??? 3??? ??? ???.');
+ if(!names.length||names.length>3)return notice('친구 닉네임을 1명에서 3명까지 입력해 주세요.');
  const res=await rpc('dc_make_room',{p_token:getToken(),p_names:names});
- if(!res||!res.ok)return notice((res&&res.message)||'??? ??? ?????.');
+ if(!res||!res.ok)return notice((res&&res.message)||'회의를 만들지 못했습니다.');
  $('friends').value='';loadRooms();showRoomInvite(res.room.id);join(res.room);
 };
 function video(id,label,stream){let f=$('v-'+id);if(!f){f=el('figure');f.id='v-'+id;const v=el('video');v.autoplay=v.playsInline=true;v.muted=id===user?.uid;f.append(v,el('figcaption',label));$('videos').append(f)}const v=f.firstChild; if(v.srcObject!==stream) v.srcObject=stream;}
@@ -450,8 +460,8 @@ function peer(c,id){drop(c,id);const pc=c.peers[id]=new RTCPeerConnection({iceSe
  c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
  if(screenTrack){ const sender=pc.getSenders().find(s=>s.track&&s.track.kind==='video'); if(sender) sender.replaceTrack(screenTrack).catch(()=>{}); }
  pc.onicecandidate=e=>e.candidate&&send(c,id,'ice',e.candidate);
- pc.ontrack=e=>video(id,c.room.names[c.room.members.indexOf(id)]||'???',e.streams[0]);
- pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')$('callState').textContent='??? ??????. ?? ????? ??? TURN ??? ?? ??? ? ???.'; if(pc.connectionState==='connected')$('callState').textContent='???? ???????.';};
+ pc.ontrack=e=>video(id,c.room.names[c.room.members.indexOf(id)]||'참가자',e.streams[0]);
+ pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed')$('callState').textContent='연결에 실패했습니다. 같은 네트워크가 아니면 TURN 서버가 없어 실패할 수 있어요.'; if(pc.connectionState==='connected')$('callState').textContent='상대방과 연결되었습니다.';};
  return pc}
 async function flush(c,id){const pc=c.peers[id];if(!pc?.remoteDescription)return;for(const x of(c.ice[id]||[]).splice(0))await pc.addIceCandidate(x).catch(()=>{})}
 async function handle(c,m){if(call!==c)return;let d;try{d=JSON.parse(m.data)}catch{return}const id=m.from;let pc=c.peers[id];
@@ -461,7 +471,7 @@ async function handle(c,m){if(call!==c)return;let d;try{d=JSON.parse(m.data)}cat
  else if(m.type==='ice'){(c.ice[id]||=[]).push(d);await flush(c,id)}
  else if(m.type==='bye')drop(c,id)}
 async function join(room){if(joining||!user)return;joining=true;leave();try{
- $('callState').textContent='???/??? ??? ???? ?...';
+ $('callState').textContent='카메라/마이크 권한을 확인하는 중...';
  const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});
  showRoomInvite(room.id);
  try{const u=new URL(location.href);u.searchParams.set('room',room.id);u.hash='#room';history.replaceState(null,'',u.toString());}catch(e){}
@@ -475,12 +485,12 @@ async function join(room){if(joining||!user)return;joining=true;leave();try{
   finally{busy=false}
  },1000);
  c.stop=()=>clearInterval(timer);
- video(user.uid,myNick()+' (?)',stream);$('callTools').hidden=false;$('micBtn').textContent='??? ??';$('camBtn').textContent='??? ??';const sb=$('shareBtn'); if(sb) sb.textContent='?? ??';
- $('callState').textContent='??? ??????. ?? ??? ?? ??? ???, ???? ? ?? ???? ?????.';
+ video(user.uid,myNick()+' (나)',stream);$('callTools').hidden=false;$('micBtn').textContent='마이크 끄기';$('camBtn').textContent='카메라 끄기';const sb=$('shareBtn'); if(sb) sb.textContent='화면 공유';
+ $('callState').textContent='회의에 참여했습니다. 초대 링크를 다른 기기에 보내고, 상대방도 이 방에 참여하면 연결됩니다.';
  room.members.filter(id=>id!==user.uid).forEach(id=>send(c,id,'join'));
- }catch(e){leave();notice('???/??? ?? ?? ??: '+(e.code||e.name||e.message||e));$('callState').textContent='??? ?????. ???/??? ??(HTTPS)? ??? ??? ??? ???.';}finally{joining=false}}
+ }catch(e){leave();notice('카메라/마이크 또는 연결 오류: '+(e.code||e.name||e.message||e));$('callState').textContent='참여에 실패했어요. 카메라/마이크 권한(HTTPS)과 로그인 상태를 확인해 주세요.';}finally{joining=false}}
 function stopShare(){
- if(!screenTrack) { const b=$('shareBtn'); if(b) b.textContent='?? ??'; return; }
+ if(!screenTrack) { const b=$('shareBtn'); if(b) b.textContent='화면 공유'; return; }
  try{screenTrack.stop();}catch(e){}
  screenTrack=null;
  const cam = call && call.stream && call.stream.getVideoTracks()[0];
@@ -492,13 +502,13 @@ function stopShare(){
   const local = user && $('v-'+user.uid);
   if(local && call.stream) local.firstChild.srcObject = call.stream;
  }
- const b=$('shareBtn'); if(b) b.textContent='?? ??';
- if(call) $('callState').textContent='?? ??? ?????.';
+ const b=$('shareBtn'); if(b) b.textContent='화면 공유';
+ if(call) $('callState').textContent='화면 공유를 중지했어요.';
 }
 async function toggleShare(){
- if(!call) return notice('??? ?? ??? ???.');
+ if(!call) return notice('회의에 먼저 참여해 주세요.');
  if(screenTrack){ stopShare(); return; }
- if(!navigator.mediaDevices?.getDisplayMedia) return notice('? ??????? ?? ??? ???? ???.');
+ if(!navigator.mediaDevices?.getDisplayMedia) return notice('이 브라우저에서는 화면 공유를 지원하지 않아요.');
  try{
   const ds = await navigator.mediaDevices.getDisplayMedia({video:true, audio:false});
   screenTrack = ds.getVideoTracks()[0];
@@ -512,27 +522,27 @@ async function toggleShare(){
    const mixed = new MediaStream([screenTrack, ...(call.stream.getAudioTracks()||[])]);
    local.firstChild.srcObject = mixed;
   }
-  $('shareBtn').textContent='?? ??';
-  $('callState').textContent='?? ?? ????.';
- }catch(e){ notice('?? ??? ???? ????.'); }
+  $('shareBtn').textContent='공유 중지';
+  $('callState').textContent='화면 공유 중입니다.';
+ }catch(e){ notice('화면 공유를 시작하지 못했어요.'); }
 }
-function leave(){const c=call; if(screenTrack){ try{screenTrack.stop();}catch(e){} screenTrack=null; } if(!c)return;call=null;c.stop?.();for(const id of c.room.members)if(user&&id!==user.uid)send(c,id,'bye');Object.values(c.peers).forEach(p=>p.close());c.stream.getTracks().forEach(t=>t.stop());$('videos').replaceChildren();$('callTools').hidden=true;$('callState').textContent=''; const sb=$('shareBtn'); if(sb) sb.textContent='?? ??';}
-function toggle(kind,btn,name){if(!call)return;const tracks = call.stream.getTracks().filter(t=>t.kind===kind); tracks.forEach(t=>{t.enabled=!t.enabled;$(btn).textContent=name+(t.enabled?" ??":' ??')});}
-$('micBtn').onclick=()=>toggle('audio','micBtn','???');
-$('camBtn').onclick=()=>{ if(!call) return; const t=call.stream.getVideoTracks()[0]; if(!t) return; t.enabled=!t.enabled; $('camBtn').textContent='???'+(t.enabled?' ??':' ??'); };
+function leave(){const c=call; if(screenTrack){ try{screenTrack.stop();}catch(e){} screenTrack=null; } if(!c)return;call=null;c.stop?.();for(const id of c.room.members)if(user&&id!==user.uid)send(c,id,'bye');Object.values(c.peers).forEach(p=>p.close());c.stream.getTracks().forEach(t=>t.stop());$('videos').replaceChildren();$('callTools').hidden=true;$('callState').textContent=''; const sb=$('shareBtn'); if(sb) sb.textContent='화면 공유';}
+function toggle(kind,btn,name){if(!call)return;const tracks = call.stream.getTracks().filter(t=>t.kind===kind); tracks.forEach(t=>{t.enabled=!t.enabled;$(btn).textContent=name+(t.enabled?" 끄기":' 켜기')});}
+$('micBtn').onclick=()=>toggle('audio','micBtn','마이크');
+$('camBtn').onclick=()=>{ if(!call) return; const t=call.stream.getVideoTracks()[0]; if(!t) return; t.enabled=!t.enabled; $('camBtn').textContent='카메라'+(t.enabled?' 끄기':' 켜기'); };
 $('shareBtn').onclick=toggleShare;
 $('fullBtn').onclick=async()=>{
  const box=$('videos'); if(!box) return;
  try{
   if(document.fullscreenElement===box) await document.exitFullscreen();
   else if(box.requestFullscreen) await box.requestFullscreen();
-  else { box.classList.toggle('is-fullscreen'); $('fullBtn').textContent = box.classList.contains('is-fullscreen')?'?? ?? ??':'?? ??'; }
- }catch(e){ box.classList.toggle('is-fullscreen'); $('fullBtn').textContent = box.classList.contains('is-fullscreen')?'?? ?? ??':'?? ??'; }
+  else { box.classList.toggle('is-fullscreen'); $('fullBtn').textContent = box.classList.contains('is-fullscreen')?'전체 화면 종료':'전체 화면'; }
+ }catch(e){ box.classList.toggle('is-fullscreen'); $('fullBtn').textContent = box.classList.contains('is-fullscreen')?'전체 화면 종료':'전체 화면'; }
 };
 document.addEventListener('fullscreenchange',()=>{
  const box=$('videos'); if(!box) return; const on=document.fullscreenElement===box;
  box.classList.toggle('is-fullscreen', on);
- const b=$('fullBtn'); if(b) b.textContent = on?'?? ?? ??':'?? ??';
+ const b=$('fullBtn'); if(b) b.textContent = on?'전체 화면 종료':'전체 화면';
 });
 $('leaveBtn').onclick=leave;addEventListener('pagehide',leave);
 

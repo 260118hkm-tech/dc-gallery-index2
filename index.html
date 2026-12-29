@@ -492,13 +492,19 @@ $('makeRoom').onclick=async()=>{
 };
 function video(id,label,stream){
  let f=$('v-'+id);
- if(!f){f=el('figure');f.id='v-'+id;const v=el('video');v.autoplay=true;v.playsInline=true;v.muted=id===user?.uid;f.append(v,el('figcaption',label));$('videos').append(f)}
+ if(!f){
+  f=el('figure');f.id='v-'+id;
+  const v=el('video');v.autoplay=true;v.playsInline=true;v.muted=(user&&id===user.uid);
+  v.setAttribute('playsinline',''); v.setAttribute('autoplay','');
+  f.append(v,el('figcaption',label));$('videos').append(f);
+ }
  const v=f.firstChild;
+ v.muted = !!(user && id===user.uid);
  if(v.srcObject!==stream) v.srcObject=stream;
  v.play?.().catch(()=>{});
 }
 const send=(c,to,type,data)=>rpc('dc_send_signal',{p_token:getToken(),p_room_id:c.room.id,p_to:to,p_type:type,p_data:JSON.stringify(data||null)});
-function drop(c,id){try{c.peers[id]?.close();}catch{} delete c.peers[id];$('v-'+id)?.remove()}
+function drop(c,id){try{c.peers[id]?.close();}catch{} delete c.peers[id]; if(c&&c.remoteStreams) delete c.remoteStreams[id]; $('v-'+id)?.remove()}
 function getSender(pc, kind){
  const trans = pc.getTransceivers ? pc.getTransceivers() : [];
  for(const t of trans){
@@ -511,8 +517,8 @@ function peer(c,id){
  drop(c,id);
  const pc=c.peers[id]=new RTCPeerConnection({iceServers:c.servers});
  // add existing tracks
- c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
- // make sure we have video transceiver even if no camera track (for screen share/recv)
+ (c.stream.getTracks()||[]).forEach(t=>pc.addTrack(t,c.stream));
+ // make sure we can receive even if no local cam/mic track exists
  if(pc.getTransceivers){
   const hasVideo = pc.getTransceivers().some(t=>t.receiver?.track?.kind==='video' || t.sender?.track?.kind==='video');
   if(!hasVideo) try{pc.addTransceiver('video',{direction:'sendrecv'});}catch{}
@@ -522,16 +528,30 @@ function peer(c,id){
  if(screenTrack){
   const sender=getSender(pc,'video');
   if(sender) sender.replaceTrack(screenTrack).catch(()=>{});
-  else { try{pc.addTrack(screenTrack,c.stream);}catch{} }
  }
- pc.onicecandidate=e=>{ if(e.candidate) send(c,id,'ice',e.candidate); };
+ pc.onicecandidate=e=>{ if(e.candidate) send(c,id,'ice',e.candidate).catch(()=>{}); };
  pc.ontrack=e=>{
-  const stream=e.streams && e.streams[0] ? e.streams[0] : new MediaStream([e.track]);
-  video(id, c.room.names[c.room.members.indexOf(id)]||'참가자', stream);
+  c.remoteStreams = c.remoteStreams || {};
+  let stream = (e.streams && e.streams[0]) ? e.streams[0] : c.remoteStreams[id];
+  if(!stream){
+   stream = new MediaStream();
+   c.remoteStreams[id]=stream;
+  } else {
+   c.remoteStreams[id]=stream;
+  }
+  if(e.track && !stream.getTracks().includes(e.track)){
+   try{ stream.addTrack(e.track); }catch{}
+  }
+  video(id, c.room.names[(c.room.members||[]).indexOf(id)]||'참가자', stream);
  };
  pc.onconnectionstatechange=()=>{
+  if(call!==c) return;
   if(pc.connectionState==='failed') $('callState').textContent='연결에 실패했습니다. 같은 네트워크가 아니면 TURN 서버가 없어 실패할 수 있어요.';
   if(pc.connectionState==='connected') $('callState').textContent='상대방과 연결되었습니다.';
+ };
+ pc.oniceconnectionstatechange=()=>{
+  if(call!==c) return;
+  if(pc.iceConnectionState==='disconnected') $('callState').textContent='연결이 불안정합니다. 네트워크를 확인하는 중...';
  };
  return pc;
 }
@@ -609,7 +629,7 @@ async function join(room){
   try{const u=new URL(location.href);u.searchParams.set('room',room.id);u.hash='#room';history.replaceState(null,'',u.toString());}catch(e){}
   if($('room').hidden||!user){stream.getTracks().forEach(t=>t.stop());return}
   const servers=await getIceServers();
-  const c=call={room,stream,servers,peers:{},ice:{}};
+  const c=call={room,stream,servers,peers:{},ice:{},remoteStreams:{}};
   await rpc('dc_poll_signals',{p_token:getToken(),p_room_id:room.id}).catch(()=>{});
   let busy=false;
   const timer=setInterval(async()=>{
